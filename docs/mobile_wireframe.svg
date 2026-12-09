@@ -1,0 +1,774 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1780 920" width="100%" height="100%" style="background:#0F172A; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="primaryGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="indigoGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#4F46E5" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="screenGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- Global Background -->
+  <rect width="1780" height="920" fill="url(#bgGrad)"/>
+
+  <!-- Top Title Banner -->
+  <g transform="translate(40, 30)">
+    <rect width="44" height="44" rx="12" fill="url(#primaryGrad)"/>
+    <path d="M14 28 L22 14 L30 28 Z M22 20 L22 28" stroke="#FFFFFF" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+    <text x="60" y="24" fill="#FFFFFF" font-size="22" font-weight="800" letter-spacing="-0.5">NexaOps Mobile UI/UX Wireframe Architecture</text>
+    <text x="60" y="42" fill="#94A3B8" font-size="13" font-weight="500">Android Studio • Single-File Kotlin Native • 5 Core Mobile Screen Modules &amp; Hardware Flow</text>
+
+    <!-- Legend Tags -->
+    <g transform="translate(1180, 5)">
+      <rect x="0" y="0" width="100" height="28" rx="8" fill="#4F46E5" fill-opacity="0.2" stroke="#4F46E5" stroke-width="1"/>
+      <text x="50" y="18" fill="#818CF8" font-size="11" font-weight="700" text-anchor="middle">JETPACK COMPOSE</text>
+
+      <rect x="110" y="0" width="90" height="28" rx="8" fill="#10B981" fill-opacity="0.2" stroke="#10B981" stroke-width="1"/>
+      <text x="155" y="18" fill="#34D399" font-size="11" font-weight="700" text-anchor="middle">CAMERAX HW</text>
+
+      <rect x="210" y="0" width="80" height="28" rx="8" fill="#F59E0B" fill-opacity="0.2" stroke="#F59E0B" stroke-width="1"/>
+      <text x="250" y="18" fill="#FBBF24" font-size="11" font-weight="700" text-anchor="middle">RBAC GATE</text>
+
+      <rect x="300" y="0" width="90" height="28" rx="8" fill="#F43F5E" fill-opacity="0.2" stroke="#F43F5E" stroke-width="1"/>
+      <text x="345" y="18" fill="#FB7185" font-size="11" font-weight="700" text-anchor="middle">WEBRTC SFU</text>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 1: EXECUTIVE OVERVIEW DASHBOARD -->
+  <!-- ===================================================================== -->
+  <g transform="translate(40, 100)" filter="url(#shadow)">
+    <!-- Device Frame -->
+    <rect width="320" height="740" rx="36" fill="#1E293B" stroke="#334155" stroke-width="4"/>
+    <rect x="10" y="10" width="300" height="720" rx="28" fill="url(#screenGrad)"/>
+
+    <!-- Speaker Notch & Camera -->
+    <rect x="110" y="16" width="100" height="18" rx="9" fill="#0F172A"/>
+    <circle cx="185" cy="25" r="4" fill="#1E293B"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="42" fill="#0F172A" font-size="11" font-weight="700">09:41</text>
+    <path d="M260 36 h12 v6 h-12 z M274 38 h2 v2 h-2 z" fill="#0F172A"/>
+    <path d="M245 42 a6 6 0 0 1 8 0 M248 39 a9 9 0 0 1 12 0" stroke="#0F172A" stroke-width="1.5" fill="none"/>
+
+    <!-- App Top Bar -->
+    <g transform="translate(18, 52)">
+      <!-- Logo + Brand -->
+      <rect width="24" height="24" rx="6" fill="url(#primaryGrad)"/>
+      <text x="32" y="16" fill="#0F172A" font-size="13" font-weight="800">NexaOps</text>
+
+      <!-- RBAC Pill -->
+      <rect x="140" y="2" width="76" height="20" rx="10" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
+      <circle cx="149" cy="12" r="3" fill="#4F46E5"/>
+      <text x="180" y="15" fill="#4F46E5" font-size="9" font-weight="700" text-anchor="middle">Super Admin</text>
+
+      <!-- Bell + Badge -->
+      <path d="M236 10 a5 5 0 0 1 10 0 v5 l2 2 v1 h-14 v-1 l2 -2 z" fill="#475569"/>
+      <circle cx="247" cy="9" r="4.5" fill="#F43F5E"/>
+      <text x="247" y="12" fill="#FFFFFF" font-size="7" font-weight="800" text-anchor="middle">3</text>
+
+      <!-- Search & Filter Bar -->
+      <rect x="0" y="32" width="180" height="28" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <circle cx="14" cy="46" r="4" stroke="#94A3B8" stroke-width="1.5" fill="none"/>
+      <text x="26" y="50" fill="#94A3B8" font-size="10">Search projects, teams...</text>
+
+      <rect x="188" y="32" width="96" height="28" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="236" y="49" fill="#334155" font-size="10" font-weight="700" text-anchor="middle">All Depts ▾</text>
+    </g>
+
+    <!-- Screen Title & Timeframe -->
+    <g transform="translate(20, 130)">
+      <text x="0" y="14" fill="#0F172A" font-size="14" font-weight="800">Executive Overview</text>
+      <text x="0" y="27" fill="#4F46E5" font-size="10" font-weight="600">Cross-department velocity</text>
+
+      <!-- 7D 30D 90D chips -->
+      <rect x="190" y="2" width="90" height="22" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+      <rect x="220" y="4" width="30" height="18" rx="4" fill="#0F172A"/>
+      <text x="205" y="16" fill="#64748B" font-size="9" font-weight="700" text-anchor="middle">7D</text>
+      <text x="235" y="16" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">30D</text>
+      <text x="265" y="16" fill="#64748B" font-size="9" font-weight="700" text-anchor="middle">90D</text>
+    </g>
+
+    <!-- 4 KPI Metric Cards (2x2 Grid) -->
+    <g transform="translate(20, 172)">
+      <!-- Card 1: Active Users -->
+      <rect width="134" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="20" fill="#64748B" font-size="10" font-weight="600">Active Users</text>
+      <rect x="102" y="8" width="22" height="22" rx="6" fill="#EEF2FF"/>
+      <text x="113" y="22" fill="#4F46E5" font-size="10" text-anchor="middle">👥</text>
+      <text x="12" y="44" fill="#0F172A" font-size="17" font-weight="800">40.2K</text>
+      <text x="12" y="56" fill="#10B981" font-size="9" font-weight="700">+14.2% MoM</text>
+
+      <!-- Card 2: Open Apps -->
+      <rect x="146" y="0" width="134" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="158" y="20" fill="#64748B" font-size="10" font-weight="600">Open Apps</text>
+      <rect x="248" y="8" width="22" height="22" rx="6" fill="#ECFDF5"/>
+      <text x="259" y="22" fill="#10B981" font-size="10" text-anchor="middle">💼</text>
+      <text x="158" y="44" fill="#0F172A" font-size="17" font-weight="800">339</text>
+      <text x="158" y="56" fill="#10B981" font-size="9" font-weight="700">+18 new</text>
+
+      <!-- Card 3: Interview Queue -->
+      <rect x="0" y="72" width="134" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="92" fill="#64748B" font-size="10" font-weight="600">Interview Queue</text>
+      <rect x="102" y="80" width="22" height="22" rx="6" fill="#FFFBEB"/>
+      <text x="113" y="94" fill="#F59E0B" font-size="10" text-anchor="middle">🎥</text>
+      <text x="12" y="116" fill="#0F172A" font-size="17" font-weight="800">4</text>
+      <text x="12" y="128" fill="#F59E0B" font-size="9" font-weight="700">3.1m avg wait</text>
+
+      <!-- Card 4: In Progress Tasks -->
+      <rect x="146" y="72" width="134" height="64" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="158" y="92" fill="#64748B" font-size="10" font-weight="600">In-Prog Tasks</text>
+      <rect x="248" y="80" width="22" height="22" rx="6" fill="#FFF1F2"/>
+      <text x="259" y="94" fill="#F43F5E" font-size="10" text-anchor="middle">📋</text>
+      <text x="158" y="116" fill="#0F172A" font-size="17" font-weight="800">40</text>
+      <text x="158" y="128" fill="#10B981" font-size="9" font-weight="700">+8% MoM</text>
+    </g>
+
+    <!-- Interactive Canvas Bar Chart Card -->
+    <g transform="translate(20, 324)">
+      <rect width="280" height="142" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="20" fill="#0F172A" font-size="11" font-weight="700">Dept Execution Velocity</text>
+      <text x="12" y="32" fill="#94A3B8" font-size="8">Actual vs Target SLA Benchmark</text>
+
+      <!-- Grid lines -->
+      <line x1="12" y1="50" x2="268" y2="50" stroke="#F1F5F9" stroke-dasharray="3 3"/>
+      <line x1="12" y1="80" x2="268" y2="80" stroke="#F1F5F9" stroke-dasharray="3 3"/>
+      <line x1="12" y1="110" x2="268" y2="110" stroke="#E2E8F0"/>
+
+      <!-- Bars -->
+      <!-- Eng -->
+      <rect x="25" y="55" width="14" height="55" rx="3" fill="#4F46E5"/>
+      <rect x="42" y="65" width="8" height="45" rx="2" fill="#34D399"/>
+      <text x="35" y="122" fill="#64748B" font-size="8" font-weight="600" text-anchor="middle">Eng</text>
+
+      <!-- Prod -->
+      <rect x="75" y="60" width="14" height="50" rx="3" fill="#4F46E5"/>
+      <rect x="92" y="68" width="8" height="42" rx="2" fill="#34D399"/>
+      <text x="85" y="122" fill="#64748B" font-size="8" font-weight="600" text-anchor="middle">Prod</text>
+
+      <!-- Mkt -->
+      <rect x="125" y="70" width="14" height="40" rx="3" fill="#4F46E5"/>
+      <rect x="142" y="72" width="8" height="38" rx="2" fill="#34D399"/>
+      <text x="135" y="122" fill="#64748B" font-size="8" font-weight="600" text-anchor="middle">Mkt</text>
+
+      <!-- Sales -->
+      <rect x="175" y="52" width="14" height="58" rx="3" fill="#4F46E5"/>
+      <rect x="192" y="62" width="8" height="48" rx="2" fill="#34D399"/>
+      <text x="185" y="122" fill="#64748B" font-size="8" font-weight="600" text-anchor="middle">Sales</text>
+
+      <!-- Ops -->
+      <rect x="225" y="64" width="14" height="46" rx="3" fill="#4F46E5"/>
+      <rect x="242" y="68" width="8" height="42" rx="2" fill="#34D399"/>
+      <text x="235" y="122" fill="#64748B" font-size="8" font-weight="600" text-anchor="middle">Ops</text>
+
+      <text x="140" y="134" fill="#94A3B8" font-size="7" text-anchor="middle">Interactive: Tap bar to filter workspace</text>
+    </g>
+
+    <!-- Live Interview Queue Snapshot -->
+    <g transform="translate(20, 478)">
+      <rect width="280" height="114" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <circle cx="20" cy="18" r="3.5" fill="#10B981"/>
+      <text x="30" y="21" fill="#0F172A" font-size="11" font-weight="700">Live Interview Queue</text>
+      <text x="230" y="21" fill="#4F46E5" font-size="9" font-weight="700">View All →</text>
+
+      <!-- Candidate row 1 -->
+      <rect x="10" y="32" width="260" height="34" rx="8" fill="#F8FAFC" stroke="#F1F5F9"/>
+      <text x="20" y="47" fill="#0F172A" font-size="10" font-weight="700">Priya Nair</text>
+      <text x="20" y="58" fill="#64748B" font-size="8">Staff Architect • Eng</text>
+      <rect x="180" y="38" width="40" height="18" rx="5" fill="#FEF3C7"/>
+      <text x="200" y="50" fill="#D97706" font-size="8" font-weight="700" text-anchor="middle">~4m wait</text>
+      <rect x="226" y="38" width="38" height="18" rx="5" fill="#10B981"/>
+      <text x="245" y="50" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Call</text>
+
+      <!-- Candidate row 2 -->
+      <rect x="10" y="72" width="260" height="34" rx="8" fill="#F8FAFC" stroke="#F1F5F9"/>
+      <text x="20" y="87" fill="#0F172A" font-size="10" font-weight="700">Lucas Meyer</text>
+      <text x="20" y="98" fill="#64748B" font-size="8">Senior Designer • Prod</text>
+      <rect x="180" y="78" width="40" height="18" rx="5" fill="#FEF3C7"/>
+      <text x="200" y="90" fill="#D97706" font-size="8" font-weight="700" text-anchor="middle">~12m wait</text>
+      <rect x="226" y="78" width="38" height="18" rx="5" fill="#4F46E5"/>
+      <text x="245" y="90" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Meet</text>
+    </g>
+
+    <!-- Bottom Navigation Bar (Active: Overview) -->
+    <g transform="translate(10, 664)">
+      <rect width="300" height="58" rx="20" fill="#0F172A"/>
+      <!-- Tab 1: Overview (Active) -->
+      <rect x="16" y="8" width="48" height="42" rx="10" fill="#1E293B"/>
+      <circle cx="40" cy="22" r="5" fill="#4F46E5"/>
+      <text x="40" y="42" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Overview</text>
+
+      <!-- Tab 2: Projects -->
+      <circle cx="95" cy="22" r="4" fill="#64748B"/>
+      <text x="95" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Projects</text>
+
+      <!-- Tab 3: Hiring -->
+      <circle cx="150" cy="22" r="4" fill="#64748B"/>
+      <text x="150" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Hiring</text>
+
+      <!-- Tab 4: Meet -->
+      <circle cx="205" cy="22" r="4" fill="#64748B"/>
+      <text x="205" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Meet</text>
+
+      <!-- Tab 5: Chat -->
+      <circle cx="260" cy="22" r="4" fill="#64748B"/>
+      <text x="260" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Chat</text>
+    </g>
+
+    <!-- Screen Annotation Label -->
+    <text x="160" y="756" fill="#94A3B8" font-size="12" font-weight="700" text-anchor="middle">Screen 1: Interactive Dashboard</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 2: PROJECT TRACKING (KANBAN & LIST) -->
+  <!-- ===================================================================== -->
+  <g transform="translate(390, 100)" filter="url(#shadow)">
+    <!-- Device Frame -->
+    <rect width="320" height="740" rx="36" fill="#1E293B" stroke="#334155" stroke-width="4"/>
+    <rect x="10" y="10" width="300" height="720" rx="28" fill="url(#screenGrad)"/>
+
+    <!-- Speaker Notch -->
+    <rect x="110" y="16" width="100" height="18" rx="9" fill="#0F172A"/>
+    <circle cx="185" cy="25" r="4" fill="#1E293B"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="42" fill="#0F172A" font-size="11" font-weight="700">09:41</text>
+    <path d="M260 36 h12 v6 h-12 z M274 38 h2 v2 h-2 z" fill="#0F172A"/>
+
+    <!-- Header & Subheader -->
+    <g transform="translate(20, 56)">
+      <text x="0" y="16" fill="#0F172A" font-size="16" font-weight="800">Project Tracking</text>
+      <text x="0" y="30" fill="#64748B" font-size="10">6 initiatives • Engineering</text>
+
+      <!-- View Toggle + New Button -->
+      <rect x="145" y="6" width="60" height="26" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+      <rect x="147" y="8" width="28" height="22" rx="6" fill="#0F172A"/>
+      <text x="161" y="22" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">Board</text>
+      <text x="190" y="22" fill="#64748B" font-size="9" font-weight="700" text-anchor="middle">List</text>
+
+      <rect x="215" y="6" width="65" height="26" rx="8" fill="#4F46E5"/>
+      <text x="247" y="22" fill="#FFFFFF" font-size="10" font-weight="700" text-anchor="middle">+ New</text>
+    </g>
+
+    <!-- Horizontal Column Switcher Tabs -->
+    <g transform="translate(20, 102)">
+      <rect x="0" y="0" width="68" height="26" rx="7" fill="#E2E8F0"/>
+      <text x="34" y="17" fill="#475569" font-size="9" font-weight="700" text-anchor="middle">Backlog (1)</text>
+
+      <rect x="74" y="0" width="84" height="26" rx="7" fill="#4F46E5"/>
+      <text x="116" y="17" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">In Progress (3)</text>
+
+      <rect x="164" y="0" width="64" height="26" rx="7" fill="#E2E8F0"/>
+      <text x="196" y="17" fill="#475569" font-size="9" font-weight="700" text-anchor="middle">Review (1)</text>
+
+      <rect x="234" y="0" width="50" height="26" rx="7" fill="#E2E8F0"/>
+      <text x="259" y="17" fill="#475569" font-size="9" font-weight="700" text-anchor="middle">Done (1)</text>
+    </g>
+
+    <!-- Kanban Cards Column -->
+    <g transform="translate(20, 140)">
+      <!-- Card 1: Zero-Trust Auth -->
+      <rect width="280" height="152" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <rect x="12" y="12" width="70" height="18" rx="5" fill="#EEF2FF"/>
+      <text x="47" y="24" fill="#4F46E5" font-size="8" font-weight="700" text-anchor="middle">Engineering</text>
+      <rect x="218" y="12" width="50" height="18" rx="5" fill="#FEF3C7"/>
+      <text x="243" y="24" fill="#D97706" font-size="8" font-weight="700" text-anchor="middle">High</text>
+
+      <text x="12" y="48" fill="#0F172A" font-size="12" font-weight="800">Zero-Trust Auth &amp; SSO</text>
+      <text x="12" y="62" fill="#64748B" font-size="9">PRJ-101 • Due Nov 24, 2026</text>
+
+      <!-- Progress Bar -->
+      <text x="12" y="85" fill="#64748B" font-size="9">Progress</text>
+      <text x="250" y="85" fill="#0F172A" font-size="9" font-weight="700" text-anchor="end">72%</text>
+      <rect x="12" y="92" width="256" height="6" rx="3" fill="#F1F5F9"/>
+      <rect x="12" y="92" width="184" height="6" rx="3" fill="#4F46E5"/>
+
+      <!-- Assignee + Advance CTA -->
+      <circle cx="22" cy="126" r="11" fill="#1E293B"/>
+      <text x="22" y="129" fill="#FFFFFF" font-size="8" font-weight="800" text-anchor="middle">ER</text>
+      <text x="40" y="129" fill="#334155" font-size="10" font-weight="600">Elena Rostova</text>
+
+      <rect x="195" y="114" width="73" height="24" rx="7" fill="#EEF2FF" stroke="#C7D2FE"/>
+      <text x="231" y="130" fill="#4F46E5" font-size="9" font-weight="700" text-anchor="middle">Advance →</text>
+
+      <!-- Card 2: WebRTC Media Relay Edge -->
+      <g transform="translate(0, 166)">
+        <rect width="280" height="152" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+        <rect x="12" y="12" width="70" height="18" rx="5" fill="#EEF2FF"/>
+        <text x="47" y="24" fill="#4F46E5" font-size="8" font-weight="700" text-anchor="middle">Engineering</text>
+        <rect x="218" y="12" width="50" height="18" rx="5" fill="#FFF1F2"/>
+        <text x="243" y="24" fill="#F43F5E" font-size="8" font-weight="700" text-anchor="middle">Critical</text>
+
+        <text x="12" y="48" fill="#0F172A" font-size="12" font-weight="800">WebRTC Media Relay Edge</text>
+        <text x="12" y="62" fill="#64748B" font-size="9">PRJ-106 • Due Nov 28, 2026</text>
+
+        <!-- Progress Bar -->
+        <text x="12" y="85" fill="#64748B" font-size="9">Progress</text>
+        <text x="250" y="85" fill="#0F172A" font-size="9" font-weight="700" text-anchor="end">64%</text>
+        <rect x="12" y="92" width="256" height="6" rx="3" fill="#F1F5F9"/>
+        <rect x="12" y="92" width="164" height="6" rx="3" fill="#4F46E5"/>
+
+        <!-- Assignee + Advance CTA -->
+        <circle cx="22" cy="126" r="11" fill="#1E293B"/>
+        <text x="22" y="129" fill="#FFFFFF" font-size="8" font-weight="800" text-anchor="middle">LO</text>
+        <text x="40" y="129" fill="#334155" font-size="10" font-weight="600">Liam O'Connor</text>
+
+        <rect x="195" y="114" width="73" height="24" rx="7" fill="#EEF2FF" stroke="#C7D2FE"/>
+        <text x="231" y="130" fill="#4F46E5" font-size="9" font-weight="700" text-anchor="middle">Advance →</text>
+      </g>
+
+      <!-- Card 3 (Peek): Demand Gen -->
+      <g transform="translate(0, 332)">
+        <rect width="280" height="152" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+        <rect x="12" y="12" width="60" height="18" rx="5" fill="#FDF2F8"/>
+        <text x="42" y="24" fill="#DB2777" font-size="8" font-weight="700" text-anchor="middle">Marketing</text>
+        <rect x="218" y="12" width="50" height="18" rx="5" fill="#FEF3C7"/>
+        <text x="243" y="24" fill="#D97706" font-size="8" font-weight="700" text-anchor="middle">High</text>
+
+        <text x="12" y="48" fill="#0F172A" font-size="12" font-weight="800">Q4 Enterprise Demand Gen</text>
+        <text x="12" y="62" fill="#64748B" font-size="9">PRJ-103 • Due Dec 02, 2026</text>
+      </g>
+    </g>
+
+    <!-- Bottom Navigation Bar (Active: Projects) -->
+    <g transform="translate(10, 664)">
+      <rect width="300" height="58" rx="20" fill="#0F172A"/>
+      <circle cx="40" cy="22" r="4" fill="#64748B"/>
+      <text x="40" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Overview</text>
+
+      <!-- Tab 2: Projects (Active) -->
+      <rect x="71" y="8" width="48" height="42" rx="10" fill="#1E293B"/>
+      <circle cx="95" cy="22" r="5" fill="#4F46E5"/>
+      <text x="95" y="42" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Projects</text>
+
+      <circle cx="150" cy="22" r="4" fill="#64748B"/>
+      <text x="150" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Hiring</text>
+
+      <circle cx="205" cy="22" r="4" fill="#64748B"/>
+      <text x="205" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Meet</text>
+
+      <circle cx="260" cy="22" r="4" fill="#64748B"/>
+      <text x="260" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Chat</text>
+    </g>
+
+    <!-- Screen Annotation Label -->
+    <text x="160" y="756" fill="#94A3B8" font-size="12" font-weight="700" text-anchor="middle">Screen 2: Project Tracking (Kanban)</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 3: HIRING PIPELINE & QUEUE -->
+  <!-- ===================================================================== -->
+  <g transform="translate(740, 100)" filter="url(#shadow)">
+    <!-- Device Frame -->
+    <rect width="320" height="740" rx="36" fill="#1E293B" stroke="#334155" stroke-width="4"/>
+    <rect x="10" y="10" width="300" height="720" rx="28" fill="url(#screenGrad)"/>
+
+    <!-- Speaker Notch -->
+    <rect x="110" y="16" width="100" height="18" rx="9" fill="#0F172A"/>
+    <circle cx="185" cy="25" r="4" fill="#1E293B"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="42" fill="#0F172A" font-size="11" font-weight="700">09:41</text>
+    <path d="M260 36 h12 v6 h-12 z" fill="#0F172A"/>
+
+    <!-- Title & 3 Sub-tabs -->
+    <g transform="translate(20, 56)">
+      <text x="0" y="16" fill="#0F172A" font-size="16" font-weight="800">Talent Pipeline &amp; Queue</text>
+      <text x="0" y="30" fill="#64748B" font-size="10">WebRTC Lobby &amp; Candidate Portal</text>
+
+      <!-- Sub-tabs pill bar -->
+      <rect x="0" y="38" width="280" height="32" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+      <rect x="2" y="40" width="94" height="28" rx="8" fill="#4F46E5"/>
+      <text x="49" y="58" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">Live Queue (4)</text>
+
+      <text x="144" y="58" fill="#64748B" font-size="9" font-weight="700" text-anchor="middle">Applicants (6)</text>
+      <text x="234" y="58" fill="#64748B" font-size="9" font-weight="700" text-anchor="middle">Apply Portal</text>
+    </g>
+
+    <!-- Virtual Lobby Hero Banner -->
+    <g transform="translate(20, 138)">
+      <rect width="280" height="106" rx="14" fill="#0F172A"/>
+      <circle cx="18" cy="18" r="4" fill="#10B981"/>
+      <text x="28" y="21" fill="#10B981" font-size="9" font-weight="700">VIRTUAL LOBBY ACTIVE</text>
+      <text x="14" y="44" fill="#FFFFFF" font-size="16" font-weight="800">4 Candidates Waiting</text>
+      <text x="14" y="58" fill="#94A3B8" font-size="9">Average queue latency: ~11m</text>
+
+      <!-- Call Next Button -->
+      <rect x="14" y="68" width="252" height="28" rx="8" fill="#10B981"/>
+      <text x="140" y="86" fill="#0F172A" font-size="10" font-weight="800" text-anchor="middle">📞 Call Next Candidate to WebRTC</text>
+    </g>
+
+    <!-- Live Queued Candidates Cards -->
+    <g transform="translate(20, 256)">
+      <!-- Cand 1 -->
+      <rect width="280" height="124" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <rect x="12" y="12" width="24" height="24" rx="6" fill="#EEF2FF"/>
+      <text x="24" y="28" fill="#4F46E5" font-size="10" font-weight="800" text-anchor="middle">#1</text>
+      <text x="44" y="23" fill="#0F172A" font-size="12" font-weight="800">Priya Nair</text>
+      <text x="44" y="34" fill="#64748B" font-size="9">Staff Frontend Architect • Eng</text>
+      <rect x="195" y="12" width="73" height="18" rx="5" fill="#ECFDF5"/>
+      <text x="231" y="24" fill="#10B981" font-size="8" font-weight="700" text-anchor="middle">Ready in Lobby</text>
+
+      <text x="12" y="58" fill="#475569" font-size="9">9+ yrs distributed React &amp; WebRTC systems. Ex-CloudScale principal.</text>
+
+      <line x1="12" y1="78" x2="268" y2="78" stroke="#F1F5F9"/>
+      <text x="12" y="98" fill="#D97706" font-size="9" font-weight="700">Est. wait: 4m</text>
+      <rect x="160" y="86" width="108" height="26" rx="8" fill="#4F46E5"/>
+      <text x="214" y="103" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">🎥 Launch WebRTC</text>
+
+      <!-- Cand 2 -->
+      <g transform="translate(0, 134)">
+        <rect width="280" height="124" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+        <rect x="12" y="12" width="24" height="24" rx="6" fill="#EEF2FF"/>
+        <text x="24" y="28" fill="#4F46E5" font-size="10" font-weight="800" text-anchor="middle">#2</text>
+        <text x="44" y="23" fill="#0F172A" font-size="12" font-weight="800">Lucas Meyer</text>
+        <text x="44" y="34" fill="#64748B" font-size="9">Senior Product Designer • Prod</text>
+        <rect x="215" y="12" width="53" height="18" rx="5" fill="#FEF3C7"/>
+        <text x="241" y="24" fill="#D97706" font-size="8" font-weight="700" text-anchor="middle">Waiting</text>
+
+        <text x="12" y="58" fill="#475569" font-size="9">Enterprise B2B design systems lead across 40+ product squads.</text>
+
+        <line x1="12" y1="78" x2="268" y2="78" stroke="#F1F5F9"/>
+        <text x="12" y="98" fill="#D97706" font-size="9" font-weight="700">Est. wait: 12m</text>
+        <rect x="160" y="86" width="108" height="26" rx="8" fill="#4F46E5"/>
+        <text x="214" y="103" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">🎥 Launch WebRTC</text>
+      </g>
+
+      <!-- Cand 3 (Peek) -->
+      <g transform="translate(0, 268)">
+        <rect width="280" height="80" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+        <rect x="12" y="12" width="24" height="24" rx="6" fill="#EEF2FF"/>
+        <text x="24" y="28" fill="#4F46E5" font-size="10" font-weight="800" text-anchor="middle">#3</text>
+        <text x="44" y="23" fill="#0F172A" font-size="12" font-weight="800">Amara Okafor</text>
+        <text x="44" y="34" fill="#64748B" font-size="9">Product Marketing Lead • Mkt</text>
+      </g>
+    </g>
+
+    <!-- Bottom Navigation Bar (Active: Hiring) -->
+    <g transform="translate(10, 664)">
+      <rect width="300" height="58" rx="20" fill="#0F172A"/>
+      <circle cx="40" cy="22" r="4" fill="#64748B"/>
+      <text x="40" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Overview</text>
+
+      <circle cx="95" cy="22" r="4" fill="#64748B"/>
+      <text x="95" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Projects</text>
+
+      <!-- Tab 3: Hiring (Active) -->
+      <rect x="126" y="8" width="48" height="42" rx="10" fill="#1E293B"/>
+      <circle cx="150" cy="22" r="5" fill="#4F46E5"/>
+      <text x="150" y="42" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Hiring</text>
+
+      <circle cx="205" cy="22" r="4" fill="#64748B"/>
+      <text x="205" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Meet</text>
+
+      <circle cx="260" cy="22" r="4" fill="#64748B"/>
+      <text x="260" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Chat</text>
+    </g>
+
+    <!-- Screen Annotation Label -->
+    <text x="160" y="756" fill="#94A3B8" font-size="12" font-weight="700" text-anchor="middle">Screen 3: Talent Pipeline &amp; Queue</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 4: WEBRTC MEETING ROOM -->
+  <!-- ===================================================================== -->
+  <g transform="translate(1090, 100)" filter="url(#shadow)">
+    <!-- Device Frame -->
+    <rect width="320" height="740" rx="36" fill="#1E293B" stroke="#334155" stroke-width="4"/>
+    <rect x="10" y="10" width="300" height="720" rx="28" fill="#0F172A"/>
+
+    <!-- Speaker Notch -->
+    <rect x="110" y="16" width="100" height="18" rx="9" fill="#000000"/>
+    <circle cx="185" cy="25" r="4" fill="#1E293B"/>
+
+    <!-- Status Bar (White on Dark) -->
+    <text x="30" y="42" fill="#FFFFFF" font-size="11" font-weight="700">09:41</text>
+    <path d="M260 36 h12 v6 h-12 z" fill="#FFFFFF"/>
+
+    <!-- Meeting Top Bar -->
+    <g transform="translate(20, 54)">
+      <rect width="280" height="34" rx="10" fill="#1E293B"/>
+      <circle cx="16" cy="17" r="4" fill="#F43F5E"/>
+      <text x="25" y="20" fill="#F43F5E" font-size="9" font-weight="800">REC • 05:42</text>
+      <text x="100" y="20" fill="#FFFFFF" font-size="9" font-weight="700">Priya Nair (Eng)</text>
+
+      <rect x="200" y="8" width="72" height="18" rx="5" fill="#10B981" fill-opacity="0.2"/>
+      <text x="236" y="20" fill="#34D399" font-size="7" font-weight="700" text-anchor="middle">Encrypted Mesh</text>
+    </g>
+
+    <!-- Dual Video Feeds (2-Tile Layout) -->
+    <g transform="translate(20, 96)">
+      <!-- Tile 1: Remote Candidate Stream -->
+      <rect width="136" height="170" rx="14" fill="#1E293B" stroke="#334155"/>
+      <rect x="6" y="6" width="60" height="16" rx="4" fill="#000000" fill-opacity="0.6"/>
+      <text x="36" y="17" fill="#FFFFFF" font-size="7" font-weight="600" text-anchor="middle">Priya Nair</text>
+
+      <!-- Center Avatar -->
+      <circle cx="68" cy="80" r="24" fill="url(#primaryGrad)"/>
+      <text x="68" y="85" fill="#FFFFFF" font-size="14" font-weight="800" text-anchor="middle">PN</text>
+      <text x="68" y="116" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">Priya Nair</text>
+      <text x="68" y="126" fill="#94A3B8" font-size="7" text-anchor="middle">Candidate Feed</text>
+
+      <!-- Animated Voice Activity Equalizer Bars -->
+      <g transform="translate(52, 138)">
+        <rect x="0" y="4" width="4" height="10" rx="2" fill="#10B981"/>
+        <rect x="7" y="0" width="4" height="14" rx="2" fill="#10B981"/>
+        <rect x="14" y="6" width="4" height="8" rx="2" fill="#10B981"/>
+        <rect x="21" y="2" width="4" height="12" rx="2" fill="#10B981"/>
+        <rect x="28" y="5" width="4" height="9" rx="2" fill="#10B981"/>
+      </g>
+
+      <!-- Tile 2: Host CameraX Live Preview -->
+      <g transform="translate(144, 0)">
+        <rect width="136" height="170" rx="14" fill="#1E293B" stroke="#4F46E5" stroke-width="1.5"/>
+        <rect x="6" y="6" width="72" height="16" rx="4" fill="#000000" fill-opacity="0.6"/>
+        <text x="42" y="17" fill="#FFFFFF" font-size="7" font-weight="600" text-anchor="middle">You (CameraX)</text>
+
+        <!-- Host Camera preview icon/graphic -->
+        <rect x="14" y="32" width="108" height="104" rx="8" fill="#334155"/>
+        <circle cx="68" cy="74" r="22" fill="#475569"/>
+        <path d="M54 94 Q68 84 82 94 Z" fill="#475569"/>
+        <text x="68" y="126" fill="#38BDF8" font-size="7" font-weight="700" text-anchor="middle">● LIVE CAMERA FEED</text>
+
+        <!-- Screen Share Tag -->
+        <rect x="6" y="146" width="60" height="16" rx="4" fill="#4F46E5"/>
+        <text x="36" y="157" fill="#FFFFFF" font-size="7" font-weight="700" text-anchor="middle">🖥 Sharing</text>
+      </g>
+    </g>
+
+    <!-- In-Call Control Bar -->
+    <g transform="translate(20, 276)">
+      <rect width="280" height="48" rx="14" fill="#1E293B"/>
+
+      <!-- Mic -->
+      <circle cx="35" cy="24" r="16" fill="#334155"/>
+      <text x="35" y="28" fill="#FFFFFF" font-size="12" text-anchor="middle">🎙</text>
+
+      <!-- Video -->
+      <circle cx="85" cy="24" r="16" fill="#334155"/>
+      <text x="85" y="28" fill="#FFFFFF" font-size="12" text-anchor="middle">📹</text>
+
+      <!-- Screen Share -->
+      <circle cx="135" cy="24" r="16" fill="#4F46E5"/>
+      <text x="135" y="28" fill="#FFFFFF" font-size="12" text-anchor="middle">🖥</text>
+
+      <!-- Switch Candidate -->
+      <circle cx="185" cy="24" r="16" fill="#334155"/>
+      <text x="185" y="28" fill="#FFFFFF" font-size="12" text-anchor="middle">⇄</text>
+
+      <!-- End Call Button -->
+      <rect x="216" y="10" width="54" height="28" rx="8" fill="#F43F5E"/>
+      <text x="243" y="28" fill="#FFFFFF" font-size="10" font-weight="800" text-anchor="middle">END</text>
+    </g>
+
+    <!-- In-Call Scorecard Drawer -->
+    <g transform="translate(20, 334)">
+      <rect width="280" height="318" rx="16" fill="#FFFFFF"/>
+      <!-- Tabs -->
+      <rect width="140" height="34" rx="16" fill="#FFFFFF"/>
+      <text x="70" y="21" fill="#4F46E5" font-size="10" font-weight="800" text-anchor="middle">Scorecard (Active)</text>
+      <text x="210" y="21" fill="#64748B" font-size="10" font-weight="600" text-anchor="middle">In-Call Chat (2)</text>
+      <line x1="0" y1="34" x2="280" y2="34" stroke="#E2E8F0"/>
+
+      <!-- Rating Rows -->
+      <!-- Technical -->
+      <text x="14" y="52" fill="#334155" font-size="9" font-weight="700">Technical Architecture</text>
+      <g transform="translate(14, 58)">
+        <rect x="0" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="23" y="14" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">1★</text>
+        <rect x="52" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="75" y="14" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">2★</text>
+        <rect x="104" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="127" y="14" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">3★</text>
+        <rect x="156" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="179" y="14" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">4★</text>
+        <rect x="208" y="0" width="44" height="20" rx="4" fill="#4F46E5"/><text x="230" y="14" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">5★</text>
+      </g>
+
+      <!-- Communication -->
+      <text x="14" y="96" fill="#334155" font-size="9" font-weight="700">Communication Clarity</text>
+      <g transform="translate(14, 102)">
+        <rect x="0" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="23" y="14" fill="#FFFFFF" font-size="8" text-anchor="middle">1★</text>
+        <rect x="52" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="75" y="14" fill="#FFFFFF" font-size="8" text-anchor="middle">2★</text>
+        <rect x="104" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="127" y="14" fill="#FFFFFF" font-size="8" text-anchor="middle">3★</text>
+        <rect x="156" y="0" width="46" height="20" rx="4" fill="#4F46E5"/><text x="179" y="14" fill="#FFFFFF" font-size="8" text-anchor="middle">4★</text>
+        <rect x="208" y="0" width="44" height="20" rx="4" fill="#4F46E5"/><text x="230" y="14" fill="#FFFFFF" font-size="8" text-anchor="middle">5★</text>
+      </g>
+
+      <!-- Notes -->
+      <text x="14" y="140" fill="#334155" font-size="9" font-weight="700">Interviewer Notes</text>
+      <rect x="14" y="146" width="252" height="46" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <text x="20" y="162" fill="#64748B" font-size="8">Deep understanding of WebRTC TURN</text>
+      <text x="20" y="174" fill="#64748B" font-size="8">and distributed real-time mesh routing.</text>
+
+      <!-- Recommendation -->
+      <text x="14" y="208" fill="#334155" font-size="9" font-weight="700">Hiring Decision</text>
+      <rect x="14" y="214" width="252" height="28" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+      <text x="24" y="232" fill="#0F172A" font-size="10" font-weight="700">Strong Hire ▾</text>
+
+      <!-- Submit CTA -->
+      <rect x="14" y="254" width="252" height="34" rx="10" fill="#10B981"/>
+      <text x="140" y="275" fill="#FFFFFF" font-size="10" font-weight="800" text-anchor="middle">Submit Evaluation &amp; Advance</text>
+    </g>
+
+    <!-- Bottom Navigation Bar (Active: Meet) -->
+    <g transform="translate(10, 664)">
+      <rect width="300" height="58" rx="20" fill="#1E293B"/>
+      <circle cx="40" cy="22" r="4" fill="#64748B"/>
+      <text x="40" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Overview</text>
+
+      <circle cx="95" cy="22" r="4" fill="#64748B"/>
+      <text x="95" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Projects</text>
+
+      <circle cx="150" cy="22" r="4" fill="#64748B"/>
+      <text x="150" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Hiring</text>
+
+      <!-- Tab 4: Meet (Active) -->
+      <rect x="181" y="8" width="48" height="42" rx="10" fill="#0F172A"/>
+      <circle cx="205" cy="22" r="5" fill="#4F46E5"/>
+      <text x="205" y="42" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Meet</text>
+
+      <circle cx="260" cy="22" r="4" fill="#64748B"/>
+      <text x="260" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Chat</text>
+    </g>
+
+    <!-- Screen Annotation Label -->
+    <text x="160" y="756" fill="#94A3B8" font-size="12" font-weight="700" text-anchor="middle">Screen 4: WebRTC Video Room</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- SCREEN 5: DIRECT MESSAGING & CHANNELS -->
+  <!-- ===================================================================== -->
+  <g transform="translate(1420, 100)" filter="url(#shadow)">
+    <!-- Device Frame -->
+    <rect width="320" height="740" rx="36" fill="#1E293B" stroke="#334155" stroke-width="4"/>
+    <rect x="10" y="10" width="300" height="720" rx="28" fill="url(#screenGrad)"/>
+
+    <!-- Speaker Notch -->
+    <rect x="110" y="16" width="100" height="18" rx="9" fill="#0F172A"/>
+    <circle cx="185" cy="25" r="4" fill="#1E293B"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="42" fill="#0F172A" font-size="11" font-weight="700">09:41</text>
+    <path d="M260 36 h12 v6 h-12 z" fill="#0F172A"/>
+
+    <!-- Title & Channels Selector Bar -->
+    <g transform="translate(20, 56)">
+      <text x="0" y="16" fill="#0F172A" font-size="16" font-weight="800">Team Messaging</text>
+      <text x="0" y="30" fill="#64748B" font-size="10">Real-time channels &amp; direct DMs</text>
+
+      <!-- Horizontal Channels Pills -->
+      <g transform="translate(0, 38)">
+        <rect x="0" y="0" width="118" height="26" rx="8" fill="#4F46E5"/>
+        <text x="10" y="17" fill="#FFFFFF" font-size="9" font-weight="700">#engineering-core</text>
+        <rect x="94" y="4" width="16" height="16" rx="8" fill="#FFFFFF"/>
+        <text x="102" y="16" fill="#4F46E5" font-size="8" font-weight="800" text-anchor="middle">2</text>
+
+        <rect x="124" y="0" width="86" height="26" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+        <text x="134" y="17" fill="#334155" font-size="9" font-weight="700">#hiring-sync</text>
+
+        <rect x="216" y="0" width="64" height="26" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+        <circle cx="226" cy="13" r="3" fill="#10B981"/>
+        <text x="248" y="17" fill="#334155" font-size="9" font-weight="700" text-anchor="middle">Elena</text>
+      </g>
+    </g>
+
+    <!-- Active Chat Box -->
+    <g transform="translate(20, 134)">
+      <rect width="280" height="518" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+
+      <!-- Thread Header -->
+      <g transform="translate(12, 12)">
+        <text x="0" y="14" fill="#0F172A" font-size="12" font-weight="800">#engineering-core</text>
+        <text x="0" y="26" fill="#64748B" font-size="9">24 members • Sprint 42</text>
+
+        <rect x="178" y="0" width="78" height="26" rx="8" fill="#0F172A"/>
+        <text x="217" y="17" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">📹 Start Huddle</text>
+      </g>
+      <line x1="0" y1="46" x2="280" y2="46" stroke="#E2E8F0"/>
+
+      <!-- Messages Stream -->
+      <!-- Message 1 (Incoming) -->
+      <g transform="translate(12, 60)">
+        <circle cx="14" cy="14" r="12" fill="#1E293B"/>
+        <text x="14" y="18" fill="#FFFFFF" font-size="8" font-weight="800" text-anchor="middle">LO</text>
+        <rect x="32" y="0" width="200" height="46" rx="10" fill="#F1F5F9"/>
+        <text x="42" y="14" fill="#4F46E5" font-size="9" font-weight="700">Liam O'Connor</text>
+        <text x="180" y="14" fill="#94A3B8" font-size="8">10:14 AM</text>
+        <text x="42" y="28" fill="#0F172A" font-size="9">WebRTC TURN latency dropped by</text>
+        <text x="42" y="38" fill="#0F172A" font-size="9">38ms after EU edge patch!</text>
+      </g>
+
+      <!-- Message 2 (Incoming) -->
+      <g transform="translate(12, 118)">
+        <circle cx="14" cy="14" r="12" fill="#1E293B"/>
+        <text x="14" y="18" fill="#FFFFFF" font-size="8" font-weight="800" text-anchor="middle">ER</text>
+        <rect x="32" y="0" width="200" height="46" rx="10" fill="#F1F5F9"/>
+        <text x="42" y="14" fill="#4F46E5" font-size="9" font-weight="700">Elena Rostova</text>
+        <text x="180" y="14" fill="#94A3B8" font-size="8">10:18 AM</text>
+        <text x="42" y="28" fill="#0F172A" font-size="9">Awesome! Let's test with Priya</text>
+        <text x="42" y="38" fill="#0F172A" font-size="9">during her live technical session.</text>
+      </g>
+
+      <!-- Message 3 (Outgoing / You) -->
+      <g transform="translate(48, 178)">
+        <rect x="0" y="0" width="220" height="46" rx="10" fill="#4F46E5"/>
+        <text x="10" y="14" fill="#C7D2FE" font-size="9" font-weight="700">You (Super Admin)</text>
+        <text x="180" y="14" fill="#E0E7FF" font-size="8">10:20 AM</text>
+        <text x="10" y="28" fill="#FFFFFF" font-size="9">I will launch the WebRTC room</text>
+        <text x="10" y="38" fill="#FFFFFF" font-size="9">and bring her in from the lobby now.</text>
+      </g>
+
+      <!-- Message 4 (Simulated Reactive Reply) -->
+      <g transform="translate(12, 238)">
+        <circle cx="14" cy="14" r="12" fill="#1E293B"/>
+        <text x="14" y="18" fill="#FFFFFF" font-size="8" font-weight="800" text-anchor="middle">MV</text>
+        <rect x="32" y="0" width="200" height="40" rx="10" fill="#F1F5F9"/>
+        <text x="42" y="14" fill="#4F46E5" font-size="9" font-weight="700">Marcus Vance</text>
+        <text x="180" y="14" fill="#94A3B8" font-size="8">Just now</text>
+        <text x="42" y="28" fill="#0F172A" font-size="9">Candidate is ready in the queue!</text>
+      </g>
+
+      <!-- Composer Bar -->
+      <g transform="translate(10, 464)">
+        <rect width="216" height="42" rx="12" fill="#F8FAFC" stroke="#E2E8F0"/>
+        <text x="16" y="26" fill="#94A3B8" font-size="10">Message #engineering-core...</text>
+        <rect x="224" y="0" width="46" height="42" rx="12" fill="#4F46E5"/>
+        <text x="247" y="26" fill="#FFFFFF" font-size="12" text-anchor="middle">➤</text>
+      </g>
+    </g>
+
+    <!-- Bottom Navigation Bar (Active: Chat) -->
+    <g transform="translate(10, 664)">
+      <rect width="300" height="58" rx="20" fill="#0F172A"/>
+      <circle cx="40" cy="22" r="4" fill="#64748B"/>
+      <text x="40" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Overview</text>
+
+      <circle cx="95" cy="22" r="4" fill="#64748B"/>
+      <text x="95" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Projects</text>
+
+      <circle cx="150" cy="22" r="4" fill="#64748B"/>
+      <text x="150" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Hiring</text>
+
+      <circle cx="205" cy="22" r="4" fill="#64748B"/>
+      <text x="205" y="42" fill="#94A3B8" font-size="8" text-anchor="middle">Meet</text>
+
+      <!-- Tab 5: Chat (Active) -->
+      <rect x="236" y="8" width="48" height="42" rx="10" fill="#1E293B"/>
+      <circle cx="260" cy="22" r="5" fill="#4F46E5"/>
+      <text x="260" y="42" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">Chat</text>
+    </g>
+
+    <!-- Screen Annotation Label -->
+    <text x="160" y="756" fill="#94A3B8" font-size="12" font-weight="700" text-anchor="middle">Screen 5: Team Messaging (DMs &amp; Channels)</text>
+  </g>
+</svg>

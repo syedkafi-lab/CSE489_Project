@@ -1,0 +1,89 @@
+============================================================
+           AI USAGE DECLARATION
+============================================================
+
+Name: Sayed Kafi
+Student ID: 23101135
+Assignment: CSE 489 Project — NexaOps AI Startup SaaS Platform
+Date: 2026-12-09
+
+------------------------------------------------------------
+1. AI TOOLS USED (check all that apply)
+------------------------------------------------------------
+[ ] None
+[ ] ChatGPT
+[ ] GitHub Copilot
+[X] Google Gemini
+[ ] Claude
+[ ] Cursor
+[X] Other: Antigravity AI Coding Assistant
+
+------------------------------------------------------------
+2. PURPOSE OF AI USE (check all that apply)
+------------------------------------------------------------
+[X] Learning/understanding concepts
+[X] Debugging my code
+[X] Generating code snippets
+[X] Writing text content
+[X] Design/styling ideas
+[X] Image generation
+[ ] Other: ________________
+
+------------------------------------------------------------
+3. DESCRIPTION OF AI USE
+------------------------------------------------------------
+Briefly describe what you used AI for and how:
+
+AI (Google Gemini / Antigravity) was used as an engineering pair-programmer
+to design and implement the full-stack NexaOps AI Startup SaaS Platform:
+1. Architected the Kotlin + Jetpack Compose Android client consolidated
+   into a single modularized source file (MainActivity.kt) with Room v2
+   offline persistence, Android Keystore AES-256-GCM token storage,
+   CameraX live video preview, native PdfRenderer resume viewing, Vico
+   Material 3 charts, and adaptive Material 3 NavigationSuiteScaffold.
+2. Implemented the authoritative TypeScript/Express backend API with
+   PostgreSQL 16+ Row-Level Security (RLS), security_invoker views,
+   RS256 JWTs, Argon2id password hashing, AES-256-GCM encryption,
+   CSWSH-hardened WebSocket WebRTC signaling, and NGINX HTTP/2 edge config.
+3. Audited and remediated 20+ security vulnerability vectors (IDOR, mass
+   assignment, OTP replay, JWT algorithm confusion, XXE, SSTI, ReDoS,
+   Prototype Pollution, and Unicode case-folding).
+4. Generated automated unit tests, backend security tests, instrumented
+   Jetpack Compose E2E tests, Figma-style wireframes, and study/testing
+   documentation, all verified against the live backend and Android emulator.
+
+------------------------------------------------------------
+4. AI-ASSISTED SECTIONS
+------------------------------------------------------------
+List specific files/sections where AI helped significantly:
+
+File: app/src/main/java/com/nexaops/saas/MainActivity.kt
+  Section: Sections 1-23 (Theme, Models, Keystore, Room DAOs, Repository,
+           Charts, CameraX, PdfRenderer, Screens, Navigation & Previews)
+File: backend/src/app.ts, backend/src/security/*, backend/src/store/*
+  Section: Express REST API, RBAC/IDOR middleware, RS256/Argon2id/AES-GCM
+           cryptography, WebSocket signaling, and transactional data store
+File: backend/migrations/001_init.sql & backend/edge/nginx.conf
+  Section: PostgreSQL 16+ DDL, RLS policies, security_invoker views, and
+           HTTP/2 Rapid Reset reverse-proxy hardening
+File: app/src/androidTest/java/com/nexaops/saas/NexaOpsDeployedE2ETest.kt
+  Section: 8-workflow deployed Compose instrumented E2E verification suite
+File: docs/* (guides, study guide, wireframes, security report, report)
+  Section: Technical documentation, testing guide, study guide, wireframes,
+           and BRAC University CSE 489 project report
+
+------------------------------------------------------------
+5. DECLARATION
+------------------------------------------------------------
+I declare that:
+- This disclosure is complete and accurate
+- I understand all code in my submission
+- I can explain and modify my work if asked
+- I take full responsibility for my submission
+
+Signature: Sayed Kafi
+Date: 2026-12-09
+
+============================================================
+Save as: docs/AI_Declaration.txt
+============================================================
