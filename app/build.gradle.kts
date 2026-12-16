@@ -118,6 +118,14 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
 
+    // Offline PDF Resume Parsing (PDFBox + ML Kit OCR), Central Calendar & WorkManager Reminders
+    implementation(libs.pdfbox.android)
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.kizitonwose.calendar.compose)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext.junit)

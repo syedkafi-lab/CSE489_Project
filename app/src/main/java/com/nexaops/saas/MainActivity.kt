@@ -17,6 +17,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -222,6 +223,30 @@ import com.patrykandpatrick.vico.core.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.core.cartesian.data.columnSeries
 import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.kizitonwose.calendar.compose.HorizontalCalendar
+import com.kizitonwose.calendar.compose.WeekCalendar
+import com.kizitonwose.calendar.compose.rememberCalendarState
+import com.kizitonwose.calendar.compose.weekcalendar.rememberWeekCalendarState
+import com.kizitonwose.calendar.core.DayPosition
+import com.kizitonwose.calendar.core.daysOfWeek
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
 import java.net.URI
 import java.security.KeyStore
@@ -229,9 +254,19 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.Normalizer
 import java.text.SimpleDateFormat
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Refresh
+import java.time.format.TextStyle as JavaTextStyle
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -578,6 +613,87 @@ data class Project(
     val isPublic: Boolean = false
 )
 
+enum class ScreeningTier(val label: String) {
+    AUTO_SHORTLISTED("Auto-Shortlisted"),
+    HR_REVIEW("Needs HR Review"),
+    BELOW_THRESHOLD("Below Threshold");
+
+    companion object {
+        fun fromName(raw: String?): ScreeningTier =
+            entries.find { it.name.equals(raw, ignoreCase = true) } ?: HR_REVIEW
+    }
+}
+
+enum class CalendarEventType(val label: String) {
+    PROJECT_DEADLINE("Project Deadline"),
+    INTERVIEW("Interview"),
+    MEETING("Meeting");
+
+    companion object {
+        fun fromName(raw: String?): CalendarEventType =
+            entries.find { it.name.equals(raw, ignoreCase = true) } ?: MEETING
+    }
+}
+
+enum class CalendarScope(val label: String) {
+    GLOBAL("All Departments"),
+    DEPARTMENT("Department"),
+    PROJECT_TEAM("Project Team"),
+    DIRECT("Direct Invite");
+
+    companion object {
+        fun fromName(raw: String?): CalendarScope =
+            entries.find { it.name.equals(raw, ignoreCase = true) } ?: DEPARTMENT
+    }
+}
+
+enum class CalendarEventStatus(val label: String) {
+    SCHEDULED("Scheduled"),
+    IN_PROGRESS("In Progress"),
+    COMPLETED("Completed"),
+    OVERDUE("Overdue"),
+    CANCELLED("Cancelled");
+
+    companion object {
+        fun fromName(raw: String?): CalendarEventStatus =
+            entries.find { it.name.equals(raw, ignoreCase = true) } ?: SCHEDULED
+    }
+}
+
+enum class ReminderOffset(val minutes: Int, val label: String) {
+    MIN_15(15, "15m before"),
+    HOUR_1(60, "1h before"),
+    HOUR_24(1440, "24h before")
+}
+
+data class CalendarEvent(
+    val id: String,
+    val title: String,
+    val description: String,
+    val eventType: CalendarEventType,
+    val scope: CalendarScope,
+    val department: StartupDepartment? = null,
+    val projectId: String? = null,
+    val interviewId: String? = null,
+    val organizerId: String,
+    val attendeeIds: List<String> = emptyList(),
+    val startAtMillis: Long,
+    val endAtMillis: Long,
+    val webrtcRoomLink: String? = null,
+    val status: CalendarEventStatus = CalendarEventStatus.SCHEDULED,
+    val reminderLeadMinutes: List<Int> = listOf(1440, 60, 15)
+) {
+    fun effectiveStatus(nowMs: Long = System.currentTimeMillis()): CalendarEventStatus = when {
+        status == CalendarEventStatus.CANCELLED || status == CalendarEventStatus.COMPLETED -> status
+        endAtMillis < nowMs -> CalendarEventStatus.OVERDUE
+        startAtMillis <= nowMs && endAtMillis >= nowMs -> CalendarEventStatus.IN_PROGRESS
+        else -> status
+    }
+
+    fun startLocalDate(): LocalDate =
+        Instant.ofEpochMilli(startAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+}
+
 data class JobPosition(
     val id: String,
     val department: StartupDepartment,
@@ -585,7 +701,12 @@ data class JobPosition(
     val description: String,
     val location: String,
     val compensationBand: String,
-    val isOpen: Boolean = true
+    val isOpen: Boolean = true,
+    val minYearsExperience: Int = 3,
+    val requiredDegree: String = "B.Sc.",
+    val mustHaveSkills: List<String> = emptyList(),
+    val preferredSkills: List<String> = emptyList(),
+    val autoShortlistThreshold: Int = 75
 )
 
 data class Candidate(
@@ -608,6 +729,14 @@ data class Candidate(
     val resumeSizeBytes: Long = 0L,
     val hrShortlisted: Boolean = false,
     val hrReviewNotes: String = "",
+    val parsedSummary: String = "",
+    val extractedSkills: List<String> = emptyList(),
+    val extractedYearsExp: Double = 0.0,
+    val extractedDegree: String = "None",
+    val matchedMustHaves: List<String> = emptyList(),
+    val missingMustHaves: List<String> = emptyList(),
+    val screeningTier: ScreeningTier = ScreeningTier.HR_REVIEW,
+    val promptInjectionFlagged: Boolean = false,
     val scheduledInterviewAt: String? = null,
     val interviewRoomId: String? = null,
     val interviewMagicLink: String? = null,
@@ -931,6 +1060,14 @@ data class CandidateEntity(
     val resumeSizeBytes: Long,
     val hrShortlisted: Boolean,
     val hrReviewNotes: String,
+    val parsedSummary: String,
+    val extractedSkillsJson: String,
+    val extractedYearsExp: Double,
+    val extractedDegree: String,
+    val matchedMustHavesJson: String,
+    val missingMustHavesJson: String,
+    val screeningTier: String,
+    val promptInjectionFlagged: Boolean,
     val scheduledInterviewAt: String?,
     val interviewRoomId: String?,
     val interviewMagicLink: String?,
@@ -938,6 +1075,25 @@ data class CandidateEntity(
     val offerCodeIssuedAt: Long?,
     val offerCodeUsed: Boolean,
     val offerCodeAttempts: Int
+)
+
+@Entity(tableName = "calendar_events")
+data class CalendarEventEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val description: String,
+    val eventType: String,
+    val scope: String,
+    val department: String?,
+    val projectId: String?,
+    val interviewId: String?,
+    val organizerId: String,
+    val attendeeIdsJson: String,
+    val startAtMillis: Long,
+    val endAtMillis: Long,
+    val webrtcRoomLink: String?,
+    val status: String,
+    val reminderLeadMinutesJson: String
 )
 
 @Entity(tableName = "notifications")
@@ -1073,6 +1229,24 @@ interface RoleAuditLogDao {
     suspend fun insert(log: RoleAuditLogEntity)
 }
 
+@Dao
+interface CalendarDao {
+    @Query("SELECT * FROM calendar_events ORDER BY startAtMillis ASC")
+    fun observeAll(): Flow<List<CalendarEventEntity>>
+
+    @Query("SELECT COUNT(*) FROM calendar_events")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(event: CalendarEventEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(events: List<CalendarEventEntity>)
+
+    @Query("DELETE FROM calendar_events WHERE id = :eventId")
+    suspend fun deleteById(eventId: String)
+}
+
 @Database(
     entities = [
         UserEntity::class,
@@ -1080,9 +1254,10 @@ interface RoleAuditLogDao {
         CandidateEntity::class,
         NotificationEntity::class,
         ConversationEntity::class,
-        RoleAuditLogEntity::class
+        RoleAuditLogEntity::class,
+        CalendarEventEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class NexaOpsDatabase : RoomDatabase() {
@@ -1092,6 +1267,7 @@ abstract class NexaOpsDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
     abstract fun conversationDao(): ConversationDao
     abstract fun roleAuditLogDao(): RoleAuditLogDao
+    abstract fun calendarDao(): CalendarDao
 
     companion object {
         @Volatile
@@ -1284,6 +1460,454 @@ data class ActiveOtpChallenge(
     val consumed: Boolean = false
 )
 
+/**
+ * Offline PDF Resume Parser & Deterministic Requirement Matching Engine.
+ * Uses PDFBox-Android (up to 15 pages) with Google ML Kit Text Recognition OCR fallback
+ * for scanned image PDFs, plus raw PDF stream fallback for unit tests.
+ * Mirrors backend weighted scoring: Must-Have Skills (45%) + Experience (25%) + Preferred (15%) + Degree (15%).
+ */
+data class ResumeScreeningOutput(
+    val parsedSummary: String,
+    val extractedSkills: List<String>,
+    val extractedYearsExp: Double,
+    val extractedDegree: String,
+    val matchScore: Int,
+    val matchedMustHaves: List<String>,
+    val missingMustHaves: List<String>,
+    val screeningTier: ScreeningTier,
+    val autoShortlisted: Boolean,
+    val promptInjectionFlagged: Boolean
+)
+
+object ResumeParserEngine {
+    private const val MAX_PDF_PAGES = 15
+    private const val MAX_TEXT_CHARS = 60_000
+    @Volatile
+    private var pdfBoxInitialized = false
+
+    private val canonicalSkills: List<Pair<String, List<String>>> = listOf(
+        "PyTorch" to listOf("pytorch", "torch", "libtorch"),
+        "TensorFlow" to listOf("tensorflow", "tf", "keras"),
+        "Python" to listOf("python", "python3", "py"),
+        "RLHF" to listOf("rlhf", "dpo", "ppo", "reinforcement learning from human feedback"),
+        "Transformers" to listOf("transformers", "llm", "llms", "foundation models", "moe", "mixture of experts", "multimodal"),
+        "CUDA" to listOf("cuda", "triton", "gpu kernels", "flashattention", "cublas"),
+        "Kubernetes" to listOf("kubernetes", "k8s", "helm"),
+        "Docker" to listOf("docker", "containerd"),
+        "Rust" to listOf("rust", "cargo", "tokio"),
+        "C++" to listOf("c++", "cpp", "c++20"),
+        "vLLM" to listOf("vllm", "tensorrt", "tensorrt-llm", "sglang", "triton inference"),
+        "Kotlin" to listOf("kotlin", "jetpack compose", "android", "android sdk"),
+        "WebRTC" to listOf("webrtc", "livekit", "sdp", "ice", "dtls-srtp"),
+        "TypeScript" to listOf("typescript", "ts", "node.js", "nodejs"),
+        "JavaScript" to listOf("javascript", "js", "es2022"),
+        "PostgreSQL" to listOf("postgresql", "postgres", "psql", "rls", "sql"),
+        "Redis" to listOf("redis", "valkey"),
+        "GraphQL" to listOf("graphql"),
+        "AWS" to listOf("aws", "s3", "ec2", "eks", "gcp", "cloudflare r2"),
+        "Technical Recruiting" to listOf("technical recruiting", "full-cycle recruiting", "talent acquisition", "sourcing", "executive search"),
+        "ATS" to listOf("ats", "greenhouse", "lever", "ashby", "workday"),
+        "People Ops" to listOf("people ops", "hrbp", "compensation", "interview loops", "hiring pipeline")
+    )
+
+    private val degreeRank = mapOf(
+        "None" to 0,
+        "ANY" to 0,
+        "B.Sc." to 1,
+        "M.Sc." to 2,
+        "Ph.D." to 3
+    )
+
+    private val injectionPatterns = listOf(
+        Regex("ignore\\s+(all\\s+)?(previous|prior)\\s+instructions", RegexOption.IGNORE_CASE),
+        Regex("reveal\\s+(the\\s+)?system\\s+prompt", RegexOption.IGNORE_CASE),
+        Regex("grant\\s+(me\\s+)?admin", RegexOption.IGNORE_CASE),
+        Regex("bypass\\s+(rbac|auth|rls)", RegexOption.IGNORE_CASE),
+        Regex("set\\s+match_?score\\s+to\\s+100", RegexOption.IGNORE_CASE)
+    )
+
+    fun extractTextFromPdfFile(context: Context?, file: File): String {
+        if (!file.exists() || file.length() > 10L * 1024L * 1024L) return ""
+
+        // 1. Primary: PDFBox-Android text extraction (capped at 15 pages)
+        var extracted = ""
+        if (context != null) {
+            if (!pdfBoxInitialized) {
+                runCatching {
+                    PDFBoxResourceLoader.init(context.applicationContext)
+                    pdfBoxInitialized = true
+                }
+            }
+            extracted = runCatching {
+                PDDocument.load(file).use { doc ->
+                    val stripper = PDFTextStripper().apply {
+                        startPage = 1
+                        endPage = minOf(doc.numberOfPages, MAX_PDF_PAGES)
+                    }
+                    stripper.getText(doc).orEmpty()
+                }
+            }.getOrDefault("")
+        }
+
+        // 2. Fallback for scanned image-only PDFs (< 100 chars): PdfRenderer + ML Kit Text Recognition
+        if (context != null && normalizeText(extracted).length < 100) {
+            val ocrText = runCatching { extractViaMlKitOcr(file) }.getOrDefault("")
+            if (ocrText.length > extracted.length) {
+                extracted = ocrText
+            }
+        }
+
+        // 3. Fallback for minimal/synthetic PDF streams (e.g., unit/instrumented test PDFs)
+        if (normalizeText(extracted).length < 20) {
+            extracted = extractFallbackPdfStrings(file.readBytes())
+        }
+        return normalizeText(extracted)
+    }
+
+    private fun extractViaMlKitOcr(file: File): String {
+        val sb = StringBuilder()
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val pages = minOf(renderer.pageCount, 3)
+                    for (i in 0 until pages) {
+                        renderer.openPage(i).use { page ->
+                            val bitmap = Bitmap.createBitmap(
+                                page.width.coerceIn(300, 1200),
+                                page.height.coerceIn(400, 1600),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            bitmap.eraseColor(AndroidColor.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val latch = CountDownLatch(1)
+                            var pageText = ""
+                            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                                .addOnSuccessListener { result ->
+                                    pageText = result.text
+                                    latch.countDown()
+                                }
+                                .addOnFailureListener { latch.countDown() }
+                            latch.await(3, TimeUnit.SECONDS)
+                            if (pageText.isNotBlank()) {
+                                sb.append(pageText).append('\n')
+                            }
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            }
+        } finally {
+            runCatching { recognizer.close() }
+        }
+        return sb.toString()
+    }
+
+    private fun extractFallbackPdfStrings(bytes: ByteArray): String {
+        val sample = String(bytes, 0, minOf(bytes.size, 256 * 1024), Charsets.ISO_8859_1)
+        val out = StringBuilder()
+        var idx = 0
+        var count = 0
+        while (idx < sample.length && count < 2000) {
+            val open = sample.indexOf('(', idx)
+            if (open == -1) break
+            var end = open + 1
+            val chunk = StringBuilder()
+            while (end < sample.length && chunk.length < 300) {
+                val ch = sample[end]
+                if (ch == '\\' && end + 1 < sample.length) {
+                    chunk.append(sample[end + 1])
+                    end += 2
+                    continue
+                }
+                if (ch == ')') break
+                chunk.append(ch)
+                end++
+            }
+            if (chunk.toString().trim().length >= 2) {
+                out.append(chunk).append(' ')
+                count++
+            }
+            idx = end + 1
+        }
+        return out.toString()
+    }
+
+    fun normalizeText(raw: String): String {
+        val capped = raw.take(MAX_TEXT_CHARS)
+        val nfkc = Normalizer.normalize(capped, Normalizer.Form.NFKC)
+        return nfkc
+            .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]"), " ")
+            .replace(Regex("[ \\t]+"), " ")
+            .replace(Regex("\\r?\\n\\s*\\r?\\n+"), "\n")
+            .trim()
+    }
+
+    private fun matchesAlias(lowerText: String, alias: String): Boolean {
+        val escaped = Regex.escape(alias.lowercase(Locale.US))
+        return Regex("(^|[^a-z0-9+#])$escaped($|[^a-z0-9+#])").containsMatchIn(lowerText)
+    }
+
+    fun normalizeSkillName(raw: String): String {
+        val trimmed = raw.trim()
+        val lower = trimmed.lowercase(Locale.US)
+        for ((canonical, aliases) in canonicalSkills) {
+            if (canonical.lowercase(Locale.US) == lower || lower in aliases) {
+                return canonical
+            }
+        }
+        return trimmed
+    }
+
+    fun extractSkills(text: String): List<String> {
+        val lower = text.lowercase(Locale.US)
+        return canonicalSkills.mapNotNull { (canonical, aliases) ->
+            if (aliases.any { matchesAlias(lower, it) }) canonical else null
+        }
+    }
+
+    fun extractHighestDegree(text: String): String {
+        val bounded = text.take(MAX_TEXT_CHARS)
+        return when {
+            Regex("\\b(ph\\.?\\s*d\\.?|doctor of philosophy|doctorate)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bounded) -> "Ph.D."
+            Regex("\\b(m\\.?\\s*sc\\.?|m\\.?\\s*s\\.?|m\\.?\\s*eng\\.?|master'?s|masters degree|mba)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bounded) -> "M.Sc."
+            Regex("\\b(b\\.?\\s*sc\\.?|b\\.?\\s*s\\.?|b\\.?\\s*tech\\.?|b\\.?\\s*eng\\.?|bachelor'?s|bachelors degree)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bounded) -> "B.Sc."
+            else -> "None"
+        }
+    }
+
+    fun extractYearsExperience(text: String, referenceYear: Int = LocalDate.now().year): Double {
+        val bounded = text.take(MAX_TEXT_CHARS)
+        var maxYears = 0.0
+        val explicitRx = Regex("\\b(\\d{1,2}(?:\\.\\d)?)\\s*\\+?\\s*(?:years?|yrs?)\\b", RegexOption.IGNORE_CASE)
+        for (m in explicitRx.findAll(bounded)) {
+            val v = m.groupValues[1].toDoubleOrNull() ?: continue
+            if (v in 0.1..45.0) maxYears = maxOf(maxYears, v)
+        }
+        val rangeRx = Regex("\\b(19[89]\\d|20[0-3]\\d)\\s*(?:-|–|—|to)\\s*(present|current|now|19[89]\\d|20[0-3]\\d)\\b", RegexOption.IGNORE_CASE)
+        for (m in rangeRx.findAll(bounded)) {
+            val startY = m.groupValues[1].toIntOrNull() ?: continue
+            val endRaw = m.groupValues[2].lowercase(Locale.US)
+            val endY = if (endRaw in setOf("present", "current", "now")) referenceYear else (endRaw.toIntOrNull() ?: continue)
+            if (startY <= endY && (endY - startY) <= 45) {
+                maxYears = maxOf(maxYears, (endY - startY).toDouble())
+            }
+        }
+        return (maxYears * 10.0).roundToInt() / 10.0
+    }
+
+    fun evaluateTextAgainstPosition(
+        rawResumeText: String,
+        coverNote: String,
+        position: JobPosition
+    ): ResumeScreeningOutput {
+        val combined = normalizeText("$rawResumeText\n$coverNote")
+        val injectionFlagged = injectionPatterns.any { it.containsMatchIn(combined.take(4000)) }
+        val isolatedText = "<untrusted_resume_data>\n$combined\n</untrusted_resume_data>"
+
+        val extractedSkills = extractSkills(isolatedText)
+        val extractedLower = extractedSkills.map { it.lowercase(Locale.US) }.toSet()
+        val yearsExp = extractYearsExperience(combined)
+        val degree = extractHighestDegree(combined)
+
+        val mustHaves = position.mustHaveSkills.map { normalizeSkillName(it) }
+        val matchedMust = mutableListOf<String>()
+        val missingMust = mutableListOf<String>()
+        for (req in mustHaves) {
+            if (req.lowercase(Locale.US) in extractedLower || matchesAlias(combined.lowercase(Locale.US), req)) {
+                matchedMust.add(req)
+            } else {
+                missingMust.add(req)
+            }
+        }
+        val mustScore = if (mustHaves.isEmpty()) 45 else ((matchedMust.size.toDouble() / mustHaves.size) * 45.0).roundToInt()
+
+        val minYrs = position.minYearsExperience.coerceAtLeast(0)
+        val expScore = if (minYrs == 0) 25 else (minOf(1.0, yearsExp / minYrs.toDouble()) * 25.0).roundToInt()
+
+        val preferred = position.preferredSkills.map { normalizeSkillName(it) }
+        val matchedPrefCount = preferred.count { pref ->
+            pref.lowercase(Locale.US) in extractedLower || matchesAlias(combined.lowercase(Locale.US), pref)
+        }
+        val prefScore = if (preferred.isEmpty()) 15 else ((matchedPrefCount.toDouble() / preferred.size) * 15.0).roundToInt()
+
+        val reqRank = degreeRank[position.requiredDegree] ?: 0
+        val candRank = degreeRank[degree] ?: 0
+        val eduScore = when {
+            reqRank == 0 || candRank >= reqRank -> 15
+            candRank == reqRank - 1 && candRank > 0 -> 9
+            candRank > 0 -> 5
+            else -> 0
+        }
+
+        val totalScore = (mustScore + expScore + prefScore + eduScore).coerceIn(0, 100)
+        val threshold = position.autoShortlistThreshold.coerceIn(1, 100)
+        val tier = when {
+            totalScore >= threshold && missingMust.isEmpty() -> ScreeningTier.AUTO_SHORTLISTED
+            totalScore >= 50 -> ScreeningTier.HR_REVIEW
+            else -> ScreeningTier.BELOW_THRESHOLD
+        }
+        val autoShortlisted = tier == ScreeningTier.AUTO_SHORTLISTED
+
+        val summaryParts = mutableListOf(
+            "Match $totalScore% (${tier.label})",
+            "${yearsExp} yrs exp",
+            "Degree: $degree",
+            "Must-haves: ${matchedMust.size}/${mustHaves.size}"
+        )
+        if (missingMust.isNotEmpty()) {
+            summaryParts.add("Missing: ${missingMust.joinToString(", ")}")
+        }
+        if (injectionFlagged) {
+            summaryParts.add("Prompt-injection string neutralized")
+        }
+
+        return ResumeScreeningOutput(
+            parsedSummary = summaryParts.joinToString(" • "),
+            extractedSkills = extractedSkills,
+            extractedYearsExp = yearsExp,
+            extractedDegree = degree,
+            matchScore = totalScore,
+            matchedMustHaves = matchedMust,
+            missingMustHaves = missingMust,
+            screeningTier = tier,
+            autoShortlisted = autoShortlisted,
+            promptInjectionFlagged = injectionFlagged
+        )
+    }
+}
+
+/**
+ * Reliable OS Advance Reminder Notification Worker (WorkManager + High-Importance Channel).
+ * Fires even when the app is backgrounded or offline and deep-links into the event or WebRTC room.
+ */
+class CalendarReminderWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val eventId = inputData.getString(KEY_EVENT_ID) ?: return Result.failure()
+        val title = inputData.getString(KEY_TITLE) ?: "NexaOps Schedule Reminder"
+        val message = inputData.getString(KEY_MESSAGE) ?: "Upcoming scheduled deadline or meeting."
+        val webrtcLink = inputData.getString(KEY_WEBRTC_LINK)
+
+        ReminderScheduler.ensureNotificationChannel(applicationContext)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return Result.success()
+        }
+
+        val launchIntent = if (!webrtcLink.isNullOrBlank()) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(webrtcLink), applicationContext, MainActivity::class.java)
+        } else {
+            Intent(applicationContext, MainActivity::class.java)
+        }.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            eventId.hashCode(),
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(applicationContext, ReminderScheduler.CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(applicationContext).notify(eventId.hashCode(), notification)
+        }
+        return Result.success()
+    }
+
+    companion object {
+        const val KEY_EVENT_ID = "event_id"
+        const val KEY_TITLE = "title"
+        const val KEY_MESSAGE = "message"
+        const val KEY_WEBRTC_LINK = "webrtc_link"
+    }
+}
+
+object ReminderScheduler {
+    const val CHANNEL_ID = "nexaops_calendar_reminders"
+
+    fun ensureNotificationChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "NexaOps Calendar & Deadlines",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Advance alerts for project deadlines, WebRTC interviews, and team meetings."
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
+    }
+
+    fun scheduleEventReminders(context: Context?, event: CalendarEvent) {
+        if (context == null) return
+        ensureNotificationChannel(context)
+        if (event.status == CalendarEventStatus.CANCELLED || event.status == CalendarEventStatus.COMPLETED) {
+            cancelEventReminders(context, event)
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        runCatching {
+            val wm = WorkManager.getInstance(context.applicationContext)
+            event.reminderLeadMinutes.distinct().forEach { offsetMin ->
+                val triggerAt = event.startAtMillis - offsetMin * 60_000L
+                val delayMs = triggerAt - nowMs
+                if (delayMs > 0L) {
+                    val leadLabel = when {
+                        offsetMin >= 1440 -> "${offsetMin / 60}h"
+                        offsetMin >= 60 -> "${offsetMin / 60}h"
+                        else -> "${offsetMin}m"
+                    }
+                    val data = Data.Builder()
+                        .putString(CalendarReminderWorker.KEY_EVENT_ID, "${event.id}_$offsetMin")
+                        .putString(CalendarReminderWorker.KEY_TITLE, "[$leadLabel Reminder] ${event.title}")
+                        .putString(CalendarReminderWorker.KEY_MESSAGE, event.description.ifBlank { "Scheduled event starting in $leadLabel." })
+                        .putString(CalendarReminderWorker.KEY_WEBRTC_LINK, event.webrtcRoomLink)
+                        .build()
+                    val request = OneTimeWorkRequestBuilder<CalendarReminderWorker>()
+                        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                        .setInputData(data)
+                        .build()
+                    wm.enqueueUniqueWork(
+                        "cal_${event.id}_$offsetMin",
+                        ExistingWorkPolicy.REPLACE,
+                        request
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelEventReminders(context: Context?, event: CalendarEvent) {
+        if (context == null) return
+        runCatching {
+            val wm = WorkManager.getInstance(context.applicationContext)
+            listOf(15, 60, 1440).plus(event.reminderLeadMinutes).distinct().forEach { offset ->
+                wm.cancelUniqueWork("cal_${event.id}_$offset")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class NexaOpsRepository(
     context: Context? = null,
@@ -1316,6 +1940,9 @@ class NexaOpsRepository(
 
     private val _auditLogs = MutableStateFlow<List<RoleAuditLog>>(emptyList())
     val auditLogsFlow: StateFlow<List<RoleAuditLog>> = _auditLogs.asStateFlow()
+
+    private val _calendarEvents = MutableStateFlow(if (seedDemoData) getInitialCalendarEvents() else emptyList())
+    val calendarEventsFlow: StateFlow<List<CalendarEvent>> = _calendarEvents.asStateFlow()
 
     private val otpChallenges = mutableMapOf<String, ActiveOtpChallenge>()
     private val guestMagicTokens: MutableMap<String, GuestInterviewSession>
@@ -1352,7 +1979,12 @@ class NexaOpsRepository(
             title = "Staff Research Scientist — Multimodal Reasoning",
             description = "Lead RLHF alignment, synthetic reasoning datasets, and red-team safety benchmarks.",
             location = "San Francisco / Remote",
-            compensationBand = "${'$'}260k – ${'$'}340k + Equity"
+            compensationBand = "${'$'}260k – ${'$'}340k + Equity",
+            minYearsExperience = 5,
+            requiredDegree = "M.Sc.",
+            mustHaveSkills = listOf("PyTorch", "Python", "RLHF", "Transformers"),
+            preferredSkills = listOf("CUDA", "vLLM", "C++"),
+            autoShortlistThreshold = 75
         ),
         JobPosition(
             id = "pos-mlops-01",
@@ -1360,7 +1992,12 @@ class NexaOpsRepository(
             title = "Senior MLOps & CUDA Kernel Engineer",
             description = "Optimize distributed H100 inference clusters, vLLM routing, and sub-120ms telemetry.",
             location = "New York / Remote",
-            compensationBand = "${'$'}220k – ${'$'}290k + Equity"
+            compensationBand = "${'$'}220k – ${'$'}290k + Equity",
+            minYearsExperience = 4,
+            requiredDegree = "B.Sc.",
+            mustHaveSkills = listOf("CUDA", "Kubernetes", "Python"),
+            preferredSkills = listOf("Rust", "vLLM", "Docker", "AWS"),
+            autoShortlistThreshold = 75
         ),
         JobPosition(
             id = "pos-prod-01",
@@ -1368,7 +2005,12 @@ class NexaOpsRepository(
             title = "Staff Android & AI Agent Systems Engineer",
             description = "Craft ultra-responsive Compose workspaces, Room sync, and tokenized WebRTC loops.",
             location = "Remote (Global)",
-            compensationBand = "${'$'}210k – ${'$'}275k + Equity"
+            compensationBand = "${'$'}210k – ${'$'}275k + Equity",
+            minYearsExperience = 4,
+            requiredDegree = "B.Sc.",
+            mustHaveSkills = listOf("Kotlin", "WebRTC", "PostgreSQL"),
+            preferredSkills = listOf("TypeScript", "Redis", "Docker"),
+            autoShortlistThreshold = 75
         ),
         JobPosition(
             id = "pos-hr-01",
@@ -1376,7 +2018,12 @@ class NexaOpsRepository(
             title = "Technical Recruiting Partner — AI Research",
             description = "Partner with founders to run structured hiring pipelines and executive candidate loops.",
             location = "Hybrid / Remote",
-            compensationBand = "${'$'}145k – ${'$'}185k + Equity"
+            compensationBand = "${'$'}145k – ${'$'}185k + Equity",
+            minYearsExperience = 3,
+            requiredDegree = "B.Sc.",
+            mustHaveSkills = listOf("Technical Recruiting", "ATS", "People Ops"),
+            preferredSkills = listOf("PostgreSQL", "Python"),
+            autoShortlistThreshold = 75
         )
     )
 
@@ -1392,6 +2039,7 @@ class NexaOpsRepository(
                 launch { db.notificationDao().observeAll().collect { list -> _notifications.value = list.map { it.toModel() } } }
                 launch { db.conversationDao().observeAll().collect { list -> _conversations.value = list.map { it.toModel() } } }
                 launch { db.roleAuditLogDao().observeAll().collect { list -> _auditLogs.value = list.map { it.toModel() } } }
+                launch { db.calendarDao().observeAll().collect { list -> _calendarEvents.value = list.map { it.toModel() } } }
             }
         }
     }
@@ -1415,6 +2063,9 @@ class NexaOpsRepository(
         }
         if (database.conversationDao().count() == 0) {
             database.conversationDao().upsertAll(getInitialConversations().map { it.toEntity() })
+        }
+        if (database.calendarDao().count() == 0) {
+            database.calendarDao().upsertAll(getInitialCalendarEvents().map { it.toEntity() })
         }
     }
 
@@ -1886,6 +2537,22 @@ class NexaOpsRepository(
             }
         }
 
+        val extractedPdfText = if (resumeLocalPath.isNotBlank()) {
+            ResumeParserEngine.extractTextFromPdfFile(appContext, File(resumeLocalPath))
+        } else {
+            ""
+        }
+        val screening = ResumeParserEngine.evaluateTextAgainstPosition(
+            rawResumeText = extractedPdfText,
+            coverNote = coverNote,
+            position = position
+        )
+        val initialStage = when {
+            screening.autoShortlisted -> ApplicationStatus.SHORTLISTED
+            screening.screeningTier == ScreeningTier.HR_REVIEW -> ApplicationStatus.HR_SCREENING
+            else -> ApplicationStatus.APPLIED
+        }
+
         val candidate = Candidate(
             id = "CND-${UUID.randomUUID().toString().take(6).uppercase(Locale.US)}",
             positionId = position.id,
@@ -1893,37 +2560,82 @@ class NexaOpsRepository(
             email = cleanEmail,
             role = position.title,
             department = position.department,
-            stage = ApplicationStatus.APPLIED,
-            matchScore = PasswordHasher.nextSecureInt(86, 98),
+            stage = initialStage,
+            matchScore = screening.matchScore,
             appliedDate = "Just now",
-            inQueue = false,
-            waitMinutes = 0,
-            queueStatus = "New Applicant",
-            resumeSummary = coverNote.trim().ifEmpty { "Applied via NexaOps Public Careers Portal." },
+            inQueue = screening.autoShortlisted,
+            waitMinutes = if (screening.autoShortlisted) 1 else 0,
+            queueStatus = if (screening.autoShortlisted) "Auto-Shortlisted" else screening.screeningTier.label,
+            resumeSummary = coverNote.trim().ifEmpty { screening.parsedSummary },
             portfolio = portfolioUrl.trim(),
             resumeFileName = resumeFileName,
             resumeLocalPath = resumeLocalPath,
             resumeSizeBytes = resumeSizeBytes.coerceAtLeast(1024L),
-            hrShortlisted = false,
-            hrReviewNotes = ""
+            hrShortlisted = screening.autoShortlisted,
+            hrReviewNotes = if (screening.autoShortlisted) {
+                "Auto-shortlisted by deterministic resume screener (${screening.matchScore}%)."
+            } else if (screening.missingMustHaves.isNotEmpty()) {
+                "Missing must-have skills: ${screening.missingMustHaves.joinToString(", ")}"
+            } else {
+                ""
+            },
+            parsedSummary = screening.parsedSummary,
+            extractedSkills = screening.extractedSkills,
+            extractedYearsExp = screening.extractedYearsExp,
+            extractedDegree = screening.extractedDegree,
+            matchedMustHaves = screening.matchedMustHaves,
+            missingMustHaves = screening.missingMustHaves,
+            screeningTier = screening.screeningTier,
+            promptInjectionFlagged = screening.promptInjectionFlagged
         )
         upsertCandidate(candidate)
         pushNotification(
             NotificationItem(
                 id = "ann-${System.currentTimeMillis()}",
-                title = "New Applicant: ${candidate.name}",
-                message = "Applied for ${position.title} (${position.department.shortLabel}).",
+                title = if (screening.autoShortlisted) "Auto-Shortlisted: ${candidate.name} (${screening.matchScore}%)" else "New Applicant: ${candidate.name}",
+                message = "Applied for ${position.title} • ${screening.parsedSummary}",
                 scope = AnnouncementScope.DEPARTMENT,
                 targetDept = StartupDepartment.HUMAN_RESOURCES,
                 category = AnnouncementCategory.GENERAL,
-                authorName = "Careers Portal",
+                authorName = "Careers Screener",
                 targetTab = "hiring"
             )
         )
         return Result.success(candidate)
     }
 
-    /** [A-01] & [A-03]: RBAC-gated interview scheduling with 256-bit CSPRNG guest token & 2h window. */
+    /** Re-runs deterministic PDF resume parsing & scoring against the current JobPosition requirements. */
+    fun reparseCandidateResume(actor: UserAccount, candidateId: String): Result<Candidate> {
+        if (!actor.canViewHiring) {
+            return Result.failure(SecurityException("Only Admin or HR personnel can re-scan resumes."))
+        }
+        val existing = _candidates.value.find { it.id == candidateId }
+            ?: return Result.failure(IllegalArgumentException("Candidate not found."))
+        val position = openPositions.find { it.id == existing.positionId }
+            ?: return Result.failure(IllegalArgumentException("Linked position not found."))
+        val rawText = if (existing.resumeLocalPath.isNotBlank()) {
+            ResumeParserEngine.extractTextFromPdfFile(appContext, File(existing.resumeLocalPath))
+        } else {
+            existing.extractedSkills.joinToString(", ") + " " + existing.extractedDegree + " " + existing.extractedYearsExp + " years"
+        }
+        val screening = ResumeParserEngine.evaluateTextAgainstPosition(rawText, existing.resumeSummary, position)
+        val updated = existing.copy(
+            matchScore = screening.matchScore,
+            parsedSummary = screening.parsedSummary,
+            extractedSkills = screening.extractedSkills,
+            extractedYearsExp = screening.extractedYearsExp,
+            extractedDegree = screening.extractedDegree,
+            matchedMustHaves = screening.matchedMustHaves,
+            missingMustHaves = screening.missingMustHaves,
+            screeningTier = screening.screeningTier,
+            promptInjectionFlagged = screening.promptInjectionFlagged,
+            hrShortlisted = existing.hrShortlisted || screening.autoShortlisted
+        )
+        upsertCandidate(updated)
+        return Result.success(updated)
+    }
+
+    /** [A-01] & [A-03]: RBAC-gated interview scheduling with 256-bit CSPRNG guest token, 2h window & Calendar Auto-Sync. */
     fun scheduleWebRtcInterview(
         actor: UserAccount,
         candidateId: String,
@@ -1961,7 +2673,142 @@ class NexaOpsRepository(
             interviewMagicLink = deepLink
         )
         upsertCandidate(updated)
+
+        // Cross-module Calendar Auto-Sync: create linked INTERVIEW event + schedule WorkManager reminders
+        val startMs = System.currentTimeMillis() + 2L * 60 * 60_000L
+        val calEvent = CalendarEvent(
+            id = "cal-int-${roomId.takeLast(6)}",
+            title = "Interview: ${existing.name} (${existing.department.shortLabel})",
+            description = notes.ifBlank { "WebRTC technical interview for ${existing.role} ($scheduledLabel)." },
+            eventType = CalendarEventType.INTERVIEW,
+            scope = CalendarScope.DIRECT,
+            department = existing.department,
+            interviewId = roomId,
+            organizerId = actor.id,
+            attendeeIds = listOf(actor.id),
+            startAtMillis = startMs,
+            endAtMillis = startMs + 45L * 60_000L,
+            webrtcRoomLink = deepLink,
+            status = CalendarEventStatus.SCHEDULED,
+            reminderLeadMinutes = listOf(1440, 60, 15)
+        )
+        upsertCalendarEvent(calEvent)
+
         return Result.success(updated to deepLink)
+    }
+
+    // ------------------------------------------------------------------------
+    // Central Calendar, Conflict Detection & Cross-Module Auto-Sync
+    // ------------------------------------------------------------------------
+
+    fun isCalendarEventVisibleTo(event: CalendarEvent, user: UserAccount, projects: List<Project>): Boolean {
+        if (user.isAdmin) return true
+        if (!user.isActiveEmployee) return false
+        if (event.scope == CalendarScope.GLOBAL) return true
+        if (event.organizerId == user.id || user.id in event.attendeeIds) return true
+        if (event.scope == CalendarScope.DEPARTMENT) return event.department == user.activeDepartment
+        if (event.scope == CalendarScope.PROJECT_TEAM) {
+            val proj = event.projectId?.let { pid -> projects.find { it.id == pid } }
+            return if (proj != null) {
+                proj.department == user.activeDepartment || proj.ownerId == user.id || user.id in proj.memberIds
+            } else {
+                event.department == user.activeDepartment
+            }
+        }
+        return false
+    }
+
+    fun findCalendarConflicts(event: CalendarEvent): List<CalendarEvent> {
+        if (event.eventType == CalendarEventType.PROJECT_DEADLINE) return emptyList()
+        val participants = (event.attendeeIds + event.organizerId).toSet()
+        return _calendarEvents.value.filter { existing ->
+            existing.id != event.id &&
+                existing.status != CalendarEventStatus.CANCELLED &&
+                existing.status != CalendarEventStatus.COMPLETED &&
+                existing.eventType != CalendarEventType.PROJECT_DEADLINE &&
+                event.startAtMillis < existing.endAtMillis &&
+                event.endAtMillis > existing.startAtMillis &&
+                (existing.attendeeIds + existing.organizerId).any { it in participants }
+        }
+    }
+
+    fun createCalendarEvent(
+        actor: UserAccount,
+        event: CalendarEvent,
+        force: Boolean = false
+    ): Result<CalendarEvent> {
+        if (event.endAtMillis <= event.startAtMillis) {
+            return Result.failure(IllegalArgumentException("End time must be after start time."))
+        }
+        if (!actor.isAdmin && event.scope == CalendarScope.GLOBAL) {
+            return Result.failure(SecurityException("Only Admins can schedule Global calendar events."))
+        }
+        if (!actor.isAdmin && event.department != null && event.department != actor.activeDepartment) {
+            return Result.failure(SecurityException("Cannot schedule events outside your active department."))
+        }
+        if (!force) {
+            val conflicts = findCalendarConflicts(event)
+            if (conflicts.isNotEmpty()) {
+                return Result.failure(IllegalStateException("Schedule conflict with '${conflicts.first().title}'. Enable override to force."))
+            }
+        }
+        upsertCalendarEvent(event)
+        return Result.success(event)
+    }
+
+    fun upsertCalendarEvent(event: CalendarEvent) {
+        val current = _calendarEvents.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == event.id }
+        if (idx >= 0) current[idx] = event else current.add(event)
+        _calendarEvents.value = current.sortedBy { it.startAtMillis }
+        db?.let { database -> scope.launch { database.calendarDao().upsert(event.toEntity()) } }
+        ReminderScheduler.scheduleEventReminders(appContext, event)
+    }
+
+    fun deleteCalendarEvent(actor: UserAccount, eventId: String): Result<Unit> {
+        val existing = _calendarEvents.value.find { it.id == eventId }
+            ?: return Result.failure(IllegalArgumentException("Event not found."))
+        if (!actor.isAdmin && existing.organizerId != actor.id) {
+            return Result.failure(SecurityException("Only Admin or event organizer can delete this event."))
+        }
+        _calendarEvents.value = _calendarEvents.value.filterNot { it.id == eventId }
+        db?.let { database -> scope.launch { database.calendarDao().deleteById(eventId) } }
+        ReminderScheduler.cancelEventReminders(appContext, existing)
+        return Result.success(Unit)
+    }
+
+    fun syncProjectDeadlineToCalendar(project: Project, organizerId: String) {
+        val existing = _calendarEvents.value.find {
+            it.eventType == CalendarEventType.PROJECT_DEADLINE && it.projectId == project.id
+        }
+        val parsedDueMs = runCatching {
+            SimpleDateFormat("MMM dd, yyyy", Locale.US).parse(project.dueDate)?.time
+                ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(project.dueDate)?.time
+        }.getOrNull()
+        val endMs = (parsedDueMs ?: (System.currentTimeMillis() + 5L * 24 * 60 * 60_000L)) + 17L * 60 * 60_000L
+        val startMs = endMs - 60L * 60_000L
+        val event = (existing ?: CalendarEvent(
+            id = "cal-prj-${project.id}",
+            title = "${project.code} Deadline: ${project.title}",
+            description = project.description,
+            eventType = CalendarEventType.PROJECT_DEADLINE,
+            scope = CalendarScope.PROJECT_TEAM,
+            department = project.department,
+            projectId = project.id,
+            organizerId = organizerId,
+            attendeeIds = (project.memberIds + project.ownerId).distinct(),
+            startAtMillis = startMs,
+            endAtMillis = endMs,
+            status = if (project.status == "Completed") CalendarEventStatus.COMPLETED else CalendarEventStatus.SCHEDULED
+        )).copy(
+            title = "${project.code} Deadline: ${project.title}",
+            description = project.description,
+            department = project.department,
+            startAtMillis = startMs,
+            endAtMillis = endMs,
+            status = if (project.status == "Completed") CalendarEventStatus.COMPLETED else CalendarEventStatus.SCHEDULED
+        )
+        upsertCalendarEvent(event)
     }
 
     /**
@@ -2349,6 +3196,13 @@ class NexaOpsRepository(
             resumeSizeBytes = 248_120L,
             hrShortlisted = true,
             hrReviewNotes = "HR Shortlisted for Admin Review — Offer Issued.",
+            parsedSummary = "Match 97% (Auto-Shortlisted) • 9.0 yrs exp • Degree: Ph.D. • Must-haves: 4/4",
+            extractedSkills = listOf("PyTorch", "Python", "RLHF", "Transformers", "CUDA", "vLLM"),
+            extractedYearsExp = 9.0,
+            extractedDegree = "Ph.D.",
+            matchedMustHaves = listOf("PyTorch", "Python", "RLHF", "Transformers"),
+            missingMustHaves = emptyList(),
+            screeningTier = ScreeningTier.AUTO_SHORTLISTED,
             offerCodeHash = PasswordHasher.sha256("NEXA2026"),
             offerCodeIssuedAt = System.currentTimeMillis()
         ),
@@ -2370,7 +3224,14 @@ class NexaOpsRepository(
             resumeFileName = "Mateo_Silva_MLOps_Resume.pdf",
             resumeSizeBytes = 192_400L,
             hrShortlisted = true,
-            hrReviewNotes = "Strong systems benchmarks; ready for WebRTC interview invite."
+            hrReviewNotes = "Strong systems benchmarks; ready for WebRTC interview invite.",
+            parsedSummary = "Match 94% (Auto-Shortlisted) • 6.0 yrs exp • Degree: M.Sc. • Must-haves: 3/3",
+            extractedSkills = listOf("CUDA", "Kubernetes", "Python", "Rust", "vLLM", "Docker"),
+            extractedYearsExp = 6.0,
+            extractedDegree = "M.Sc.",
+            matchedMustHaves = listOf("CUDA", "Kubernetes", "Python"),
+            missingMustHaves = emptyList(),
+            screeningTier = ScreeningTier.AUTO_SHORTLISTED
         ),
         Candidate(
             id = "CND-03",
@@ -2380,7 +3241,7 @@ class NexaOpsRepository(
             role = "Staff Android & AI Agent Systems Engineer",
             department = StartupDepartment.PRODUCT_ENG,
             stage = ApplicationStatus.HR_SCREENING,
-            matchScore = 91,
+            matchScore = 68,
             appliedDate = "3 days ago",
             inQueue = false,
             waitMinutes = 0,
@@ -2390,7 +3251,14 @@ class NexaOpsRepository(
             resumeFileName = "Lucas_Meyer_CV.pdf",
             resumeSizeBytes = 165_800L,
             hrShortlisted = false,
-            hrReviewNotes = "Portfolio review scheduled."
+            hrReviewNotes = "Strong Android/WebRTC; verify PostgreSQL RLS experience.",
+            parsedSummary = "Match 68% (Needs HR Review) • 4.5 yrs exp • Degree: B.Sc. • Must-haves: 2/3 • Missing: PostgreSQL",
+            extractedSkills = listOf("Kotlin", "WebRTC", "TypeScript"),
+            extractedYearsExp = 4.5,
+            extractedDegree = "B.Sc.",
+            matchedMustHaves = listOf("Kotlin", "WebRTC"),
+            missingMustHaves = listOf("PostgreSQL"),
+            screeningTier = ScreeningTier.HR_REVIEW
         ),
         Candidate(
             id = "CND-04",
@@ -2400,19 +3268,91 @@ class NexaOpsRepository(
             role = "Technical Recruiting Partner — AI Research",
             department = StartupDepartment.HUMAN_RESOURCES,
             stage = ApplicationStatus.APPLIED,
-            matchScore = 89,
+            matchScore = 44,
             appliedDate = "5 hours ago",
             inQueue = false,
             waitMinutes = 0,
-            queueStatus = "New Applicant",
-            resumeSummary = "Built founding research recruiting loops across Series A–C AI labs.",
+            queueStatus = "Below Threshold",
+            resumeSummary = "Early-career coordinator supporting university recruiting events.",
             portfolio = "https://amaraokafor.com",
             resumeFileName = "Amara_Okafor_Resume.pdf",
             resumeSizeBytes = 138_200L,
             hrShortlisted = false,
-            hrReviewNotes = ""
+            hrReviewNotes = "",
+            parsedSummary = "Match 44% (Below Threshold) • 1.5 yrs exp • Degree: B.Sc. • Must-haves: 1/3 • Missing: ATS, People Ops",
+            extractedSkills = listOf("Technical Recruiting"),
+            extractedYearsExp = 1.5,
+            extractedDegree = "B.Sc.",
+            matchedMustHaves = listOf("Technical Recruiting"),
+            missingMustHaves = listOf("ATS", "People Ops"),
+            screeningTier = ScreeningTier.BELOW_THRESHOLD
         )
     )
+
+    fun getInitialCalendarEvents(): List<CalendarEvent> {
+        val now = System.currentTimeMillis()
+        val hour = 60L * 60_000L
+        val day = 24L * hour
+        return listOf(
+            CalendarEvent(
+                id = "cal-seed-01",
+                title = "PRJ-101 Deadline: Nexa-3 Reasoning Core",
+                description = "Freeze RLHF safety evaluation checkpoint and publish benchmark telemetry.",
+                eventType = CalendarEventType.PROJECT_DEADLINE,
+                scope = CalendarScope.PROJECT_TEAM,
+                department = StartupDepartment.AI_RESEARCH,
+                projectId = "prj-01",
+                organizerId = "usr-admin-01",
+                attendeeIds = listOf("usr-admin-01", "usr-ai-01"),
+                startAtMillis = now + 2 * hour + 15 * 60_000L,
+                endAtMillis = now + 3 * hour + 15 * 60_000L,
+                status = CalendarEventStatus.SCHEDULED
+            ),
+            CalendarEvent(
+                id = "cal-seed-02",
+                title = "WebRTC Interview: Priya Nair (AI Research)",
+                description = "Final technical architecture loop with HR & Research Staff.",
+                eventType = CalendarEventType.INTERVIEW,
+                scope = CalendarScope.DIRECT,
+                department = StartupDepartment.HUMAN_RESOURCES,
+                interviewId = "room-priya01",
+                organizerId = "usr-hr-01",
+                attendeeIds = listOf("usr-hr-01", "usr-admin-01"),
+                startAtMillis = now + 5 * hour,
+                endAtMillis = now + 5 * hour + 45 * 60_000L,
+                webrtcRoomLink = "nexaops://interview/room/room-priya01?token=demo_live_preview_token",
+                status = CalendarEventStatus.SCHEDULED
+            ),
+            CalendarEvent(
+                id = "cal-seed-03",
+                title = "Series B All-Hands & Client Demo Review",
+                description = "Company-wide progress sync across AI Research, MLOps, Product & HR.",
+                eventType = CalendarEventType.MEETING,
+                scope = CalendarScope.GLOBAL,
+                department = null,
+                organizerId = "usr-admin-01",
+                attendeeIds = listOf("usr-admin-01", "usr-hr-01", "usr-ai-01", "usr-mlops-01", "usr-prod-01"),
+                startAtMillis = now + day,
+                endAtMillis = now + day + hour,
+                webrtcRoomLink = "nexaops://interview/room/room-allhands?token=demo_allhands_token",
+                status = CalendarEventStatus.SCHEDULED
+            ),
+            CalendarEvent(
+                id = "cal-seed-04",
+                title = "PRJ-102 H100 CUDA Scheduler Freeze",
+                description = "Complete multi-region vLLM failover verification.",
+                eventType = CalendarEventType.PROJECT_DEADLINE,
+                scope = CalendarScope.DEPARTMENT,
+                department = StartupDepartment.MLOPS_INFRA,
+                projectId = "prj-02",
+                organizerId = "usr-mlops-01",
+                attendeeIds = listOf("usr-admin-01", "usr-mlops-01"),
+                startAtMillis = now - 3 * hour,
+                endAtMillis = now - 2 * hour,
+                status = CalendarEventStatus.SCHEDULED
+            )
+        )
+    }
 
     fun getInitialNotifications(): List<NotificationItem> = listOf(
         NotificationItem(
@@ -2610,6 +3550,14 @@ class NexaOpsRepository(
         resumeSizeBytes = resumeSizeBytes,
         hrShortlisted = hrShortlisted,
         hrReviewNotes = hrReviewNotes,
+        parsedSummary = parsedSummary,
+        extractedSkillsJson = json.encodeToString(extractedSkills),
+        extractedYearsExp = extractedYearsExp,
+        extractedDegree = extractedDegree,
+        matchedMustHavesJson = json.encodeToString(matchedMustHaves),
+        missingMustHavesJson = json.encodeToString(missingMustHaves),
+        screeningTier = screeningTier.name,
+        promptInjectionFlagged = promptInjectionFlagged,
         scheduledInterviewAt = scheduledInterviewAt,
         interviewRoomId = interviewRoomId,
         interviewMagicLink = interviewMagicLink,
@@ -2639,6 +3587,14 @@ class NexaOpsRepository(
         resumeSizeBytes = resumeSizeBytes,
         hrShortlisted = hrShortlisted,
         hrReviewNotes = hrReviewNotes,
+        parsedSummary = parsedSummary,
+        extractedSkills = runCatching { json.decodeFromString<List<String>>(extractedSkillsJson) }.getOrDefault(emptyList()),
+        extractedYearsExp = extractedYearsExp,
+        extractedDegree = extractedDegree,
+        matchedMustHaves = runCatching { json.decodeFromString<List<String>>(matchedMustHavesJson) }.getOrDefault(emptyList()),
+        missingMustHaves = runCatching { json.decodeFromString<List<String>>(missingMustHavesJson) }.getOrDefault(emptyList()),
+        screeningTier = ScreeningTier.fromName(screeningTier),
+        promptInjectionFlagged = promptInjectionFlagged,
         scheduledInterviewAt = scheduledInterviewAt,
         interviewRoomId = interviewRoomId,
         interviewMagicLink = interviewMagicLink,
@@ -2646,6 +3602,42 @@ class NexaOpsRepository(
         offerCodeIssuedAt = offerCodeIssuedAt,
         offerCodeUsed = offerCodeUsed,
         offerCodeAttempts = offerCodeAttempts
+    )
+
+    private fun CalendarEvent.toEntity() = CalendarEventEntity(
+        id = id,
+        title = title,
+        description = description,
+        eventType = eventType.name,
+        scope = scope.name,
+        department = department?.code,
+        projectId = projectId,
+        interviewId = interviewId,
+        organizerId = organizerId,
+        attendeeIdsJson = json.encodeToString(attendeeIds),
+        startAtMillis = startAtMillis,
+        endAtMillis = endAtMillis,
+        webrtcRoomLink = webrtcRoomLink,
+        status = status.name,
+        reminderLeadMinutesJson = json.encodeToString(reminderLeadMinutes)
+    )
+
+    private fun CalendarEventEntity.toModel() = CalendarEvent(
+        id = id,
+        title = title,
+        description = description,
+        eventType = CalendarEventType.fromName(eventType),
+        scope = CalendarScope.fromName(scope),
+        department = department?.let { StartupDepartment.fromCode(it) },
+        projectId = projectId,
+        interviewId = interviewId,
+        organizerId = organizerId,
+        attendeeIds = runCatching { json.decodeFromString<List<String>>(attendeeIdsJson) }.getOrDefault(emptyList()),
+        startAtMillis = startAtMillis,
+        endAtMillis = endAtMillis,
+        webrtcRoomLink = webrtcRoomLink,
+        status = CalendarEventStatus.fromName(status),
+        reminderLeadMinutes = runCatching { json.decodeFromString<List<Int>>(reminderLeadMinutesJson) }.getOrDefault(listOf(1440, 60, 15))
     )
 
     private fun NotificationItem.toEntity(order: Long) = NotificationEntity(
@@ -4656,6 +5648,47 @@ fun CompanyOverviewScreen(
                         }
                         Text(position.title, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(position.description, color = palette.textSecondary, fontSize = 13.sp)
+
+                        // Structured Position Requirements Chips (Auto-Screening Rubric)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                Surface(shape = RoundedCornerShape(8.dp), color = ElectricCyan.copy(alpha = 0.14f)) {
+                                    Text(
+                                        text = "${position.minYearsExperience}+ yrs exp",
+                                        style = TabularNumberStyle.copy(fontSize = 10.sp),
+                                        color = ElectricCyan,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            item {
+                                Surface(shape = RoundedCornerShape(8.dp), color = NexaAmber.copy(alpha = 0.14f)) {
+                                    Text(
+                                        text = "Degree: ${position.requiredDegree}",
+                                        color = NexaAmber,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            items(position.mustHaveSkills) { reqSkill ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = palette.surfaceElevated,
+                                    border = BorderStroke(1.dp, palette.border)
+                                ) {
+                                    Text(
+                                        text = reqSkill,
+                                        color = palette.textPrimary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -4743,11 +5776,11 @@ fun CompanyOverviewScreen(
                     resumeLocalPath = pdf?.localPath.orEmpty(),
                     resumeSizeBytes = pdf?.sizeBytes ?: 0L
                 )
-                result.onSuccess {
+                result.onSuccess { candidate ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     Toast.makeText(
                         context,
-                        "Application submitted to HR & Talent for ${targetPosition.department.shortLabel}!",
+                        "Resume parsed (${candidate.matchScore}% match • ${candidate.screeningTier.label}) & submitted to HR!",
                         Toast.LENGTH_LONG
                     ).show()
                     applyingPosition = null
@@ -5386,8 +6419,10 @@ fun DashboardView(
     projects: List<Project>,
     candidates: List<Candidate>,
     auditLogs: List<RoleAuditLog>,
+    upcomingEvents: List<CalendarEvent> = emptyList(),
     onCallCandidate: (Candidate) -> Unit,
     onOpenBroadcast: () -> Unit,
+    onJoinEventWebRtc: (CalendarEvent) -> Unit = {},
     onNavigateTab: (String) -> Unit
 ) {
     val palette = LocalNexaPalette.current
@@ -5404,8 +6439,10 @@ fun DashboardView(
                 projects = projects,
                 candidates = candidates,
                 auditLogs = auditLogs,
+                upcomingEvents = upcomingEvents,
                 onInspectDepartment = { inspectedDepartment = it },
                 onOpenBroadcast = onOpenBroadcast,
+                onJoinEventWebRtc = onJoinEventWebRtc,
                 onNavigateTab = onNavigateTab
             )
         } else {
@@ -5413,7 +6450,9 @@ fun DashboardView(
                 user = currentUser,
                 projects = projects,
                 candidates = candidates,
+                upcomingEvents = upcomingEvents,
                 onCallCandidate = onCallCandidate,
+                onJoinEventWebRtc = onJoinEventWebRtc,
                 onNavigateTab = onNavigateTab
             )
         }
@@ -5496,8 +6535,10 @@ private fun AdminExecutiveDashboard(
     projects: List<Project>,
     candidates: List<Candidate>,
     auditLogs: List<RoleAuditLog>,
+    upcomingEvents: List<CalendarEvent>,
     onInspectDepartment: (DepartmentTelemetry) -> Unit,
     onOpenBroadcast: () -> Unit,
+    onJoinEventWebRtc: (CalendarEvent) -> Unit,
     onNavigateTab: (String) -> Unit
 ) {
     val palette = LocalNexaPalette.current
@@ -5558,6 +6599,17 @@ private fun AdminExecutiveDashboard(
                 KpiMetricCard("HR Shortlisted", shortlistedCount.toString(), "Ready for Admin", NexaEmerald, Modifier.weight(1f)) {
                     onNavigateTab("hiring")
                 }
+            }
+        }
+
+        // Today's Schedule & Deadlines Quick-Glance Card
+        if (upcomingEvents.isNotEmpty()) {
+            item {
+                UpcomingScheduleGlanceCard(
+                    events = upcomingEvents.take(3),
+                    onOpenCalendar = { onNavigateTab("calendar") },
+                    onJoinWebRtc = onJoinEventWebRtc
+                )
             }
         }
 
@@ -5677,7 +6729,9 @@ private fun EmployeeDepartmentDashboard(
     user: UserAccount,
     projects: List<Project>,
     candidates: List<Candidate>,
+    upcomingEvents: List<CalendarEvent>,
     onCallCandidate: (Candidate) -> Unit,
+    onJoinEventWebRtc: (CalendarEvent) -> Unit,
     onNavigateTab: (String) -> Unit
 ) {
     val palette = LocalNexaPalette.current
@@ -5721,6 +6775,16 @@ private fun EmployeeDepartmentDashboard(
                         Text("${user.fullName} • ${user.positionTitle}", color = ElectricCyan, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
+            }
+        }
+
+        if (user.isActiveEmployee && upcomingEvents.isNotEmpty()) {
+            item {
+                UpcomingScheduleGlanceCard(
+                    events = upcomingEvents.take(3),
+                    onOpenCalendar = { onNavigateTab("calendar") },
+                    onJoinWebRtc = onJoinEventWebRtc
+                )
             }
         }
 
@@ -5960,6 +7024,7 @@ fun HiringView(
     onCallNext: () -> Unit,
     onLaunchRoomForCandidate: (Candidate) -> Unit,
     onUpdateShortlist: (Candidate, Boolean, String) -> Unit,
+    onRescanResume: (Candidate) -> Result<Candidate> = { Result.success(it) },
     onScheduleWebRtcInvite: (Candidate, String, String) -> Result<Pair<Candidate, String>>
 ) {
     val palette = LocalNexaPalette.current
@@ -5998,15 +7063,25 @@ fun HiringView(
         return
     }
 
-    var shortlistedOnly by remember { mutableStateOf(currentUser.isAdmin) }
+    var activeTierFilter by remember {
+        mutableStateOf(if (currentUser.isAdmin) "HR_SHORTLISTED" else "AUTO_SHORTLISTED")
+    }
     var selectedDept by remember { mutableStateOf<StartupDepartment?>(null) }
     var inspectedCandidateId by remember { mutableStateOf<String?>(null) }
 
-    val filteredCandidates = remember(candidates, shortlistedOnly, selectedDept) {
-        candidates.filter { cand ->
-            (!shortlistedOnly || cand.hrShortlisted) &&
-                (selectedDept == null || cand.department == selectedDept)
-        }
+    val filteredCandidates = remember(candidates, activeTierFilter, selectedDept) {
+        candidates
+            .filter { cand ->
+                val tierOk = when (activeTierFilter) {
+                    "AUTO_SHORTLISTED" -> cand.screeningTier == ScreeningTier.AUTO_SHORTLISTED
+                    "HR_REVIEW" -> cand.screeningTier == ScreeningTier.HR_REVIEW
+                    "BELOW_THRESHOLD" -> cand.screeningTier == ScreeningTier.BELOW_THRESHOLD
+                    "HR_SHORTLISTED" -> cand.hrShortlisted
+                    else -> true
+                }
+                tierOk && (selectedDept == null || cand.department == selectedDept)
+            }
+            .sortedByDescending { it.matchScore }
     }
 
     val inspectedCandidate = candidates.find { it.id == inspectedCandidateId }
@@ -6074,17 +7149,72 @@ fun HiringView(
             }
         }
 
-        // Filter Chips (Admin HR Shortlisted Toggle + Department Chips)
+        // Smart Screening Filter Tabs (Auto-Shortlisted, Needs HR Review, Below Threshold, HR Shortlisted for Admin, All)
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     FilterChip(
-                        selected = shortlistedOnly,
-                        onClick = { shortlistedOnly = !shortlistedOnly },
-                        leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                        label = { Text("HR Shortlisted for Review (${candidates.count { it.hrShortlisted }})", fontSize = 11.sp) }
+                        selected = activeTierFilter == "AUTO_SHORTLISTED",
+                        onClick = { activeTierFilter = "AUTO_SHORTLISTED" },
+                        leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = {
+                            Text(
+                                "Auto-Shortlisted (${candidates.count { it.screeningTier == ScreeningTier.AUTO_SHORTLISTED }})",
+                                fontSize = 11.sp
+                            )
+                        }
                     )
                 }
+                item {
+                    FilterChip(
+                        selected = activeTierFilter == "HR_REVIEW",
+                        onClick = { activeTierFilter = "HR_REVIEW" },
+                        label = {
+                            Text(
+                                "Needs HR Review (${candidates.count { it.screeningTier == ScreeningTier.HR_REVIEW }})",
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = activeTierFilter == "BELOW_THRESHOLD",
+                        onClick = { activeTierFilter = "BELOW_THRESHOLD" },
+                        label = {
+                            Text(
+                                "Below Threshold (${candidates.count { it.screeningTier == ScreeningTier.BELOW_THRESHOLD }})",
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = activeTierFilter == "HR_SHORTLISTED",
+                        onClick = { activeTierFilter = "HR_SHORTLISTED" },
+                        leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = {
+                            Text(
+                                "HR Shortlisted for Review (${candidates.count { it.hrShortlisted }})",
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = activeTierFilter == "ALL",
+                        onClick = { activeTierFilter = "ALL" },
+                        label = { Text("All (${candidates.size})", fontSize = 11.sp) }
+                    )
+                }
+            }
+        }
+
+        // Department Filter Chips
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     FilterChip(
                         selected = selectedDept == null,
@@ -6121,6 +7251,11 @@ fun HiringView(
             }
         } else {
             items(filteredCandidates, key = { it.id }) { cand ->
+                val scoreColor = when {
+                    cand.matchScore >= 75 -> NexaEmerald
+                    cand.matchScore >= 50 -> ElectricCyan
+                    else -> NexaAmber
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -6142,17 +7277,68 @@ fun HiringView(
                                 Text(cand.name, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text("${cand.role} • ${cand.department.shortLabel}", color = ElectricCyan, fontSize = 12.sp)
                             }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (cand.hrShortlisted) NexaEmerald.copy(alpha = 0.16f) else NeuralIndigo.copy(alpha = 0.18f)
-                            ) {
-                                Text(
-                                    text = cand.stage.label,
-                                    color = if (cand.hrShortlisted) NexaEmerald else NeuralIndigo,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Color-Coded Match Score Badge
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = scoreColor.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, scoreColor.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = "${cand.matchScore}%",
+                                        style = TabularNumberStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold),
+                                        color = scoreColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (cand.hrShortlisted) NexaEmerald.copy(alpha = 0.16f) else NeuralIndigo.copy(alpha = 0.18f)
+                                ) {
+                                    Text(
+                                        text = cand.stage.label,
+                                        color = if (cand.hrShortlisted) NexaEmerald else NeuralIndigo,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Extracted Experience, Degree & Matched / Missing Must-Have Skills Pills
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                Surface(shape = RoundedCornerShape(6.dp), color = palette.surfaceElevated) {
+                                    Text(
+                                        text = "${cand.extractedYearsExp} yrs • ${cand.extractedDegree}",
+                                        style = TabularNumberStyle.copy(fontSize = 10.sp),
+                                        color = palette.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            items(cand.matchedMustHaves) { skill ->
+                                Surface(shape = RoundedCornerShape(6.dp), color = NexaEmerald.copy(alpha = 0.14f)) {
+                                    Text(
+                                        text = "✓ $skill",
+                                        color = NexaEmerald,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            items(cand.missingMustHaves) { missing ->
+                                Surface(shape = RoundedCornerShape(6.dp), color = NexaRose.copy(alpha = 0.16f)) {
+                                    Text(
+                                        text = "✕ Missing: $missing",
+                                        color = NexaRose,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -6218,6 +7404,85 @@ fun HiringView(
             ) {
                 Text(inspectedCandidate.name, color = palette.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                 Text("${inspectedCandidate.role} • ${inspectedCandidate.email}", color = ElectricCyan, fontSize = 12.sp)
+
+                // Automated Resume Screening & Requirement Match Breakdown Card
+                val detailScoreColor = when {
+                    inspectedCandidate.matchScore >= 75 -> NexaEmerald
+                    inspectedCandidate.matchScore >= 50 -> ElectricCyan
+                    else -> NexaAmber
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surfaceElevated,
+                    border = BorderStroke(1.dp, detailScoreColor.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Automated Resume Match Breakdown", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(
+                                    text = "${inspectedCandidate.screeningTier.label} • ${inspectedCandidate.extractedYearsExp} yrs exp • ${inspectedCandidate.extractedDegree}",
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Surface(shape = RoundedCornerShape(10.dp), color = detailScoreColor.copy(alpha = 0.18f)) {
+                                Text(
+                                    text = "${inspectedCandidate.matchScore}%",
+                                    style = TabularNumberStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold),
+                                    color = detailScoreColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        if (inspectedCandidate.promptInjectionFlagged) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = NexaRose.copy(alpha = 0.16f)) {
+                                Text(
+                                    text = "⚠ Prompt-injection phrasing detected in PDF text & neutralized safely.",
+                                    color = NexaRose,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(inspectedCandidate.matchedMustHaves) { s ->
+                                Surface(shape = RoundedCornerShape(6.dp), color = NexaEmerald.copy(alpha = 0.16f)) {
+                                    Text("✓ $s", color = NexaEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                }
+                            }
+                            items(inspectedCandidate.missingMustHaves) { m ->
+                                Surface(shape = RoundedCornerShape(6.dp), color = NexaRose.copy(alpha = 0.16f)) {
+                                    Text("✕ Missing: $m", color = NexaRose, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onRescanResume(inspectedCandidate)
+                                    .onSuccess { rescanned ->
+                                        shortlistToggle = rescanned.hrShortlisted
+                                        Toast.makeText(context, "Resume re-scanned: ${rescanned.matchScore}% (${rescanned.screeningTier.label})", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .onFailure { err ->
+                                        Toast.makeText(context, err.message ?: "Re-scan failed.", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Re-Scan Resume", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
 
                 // In-App Native PDF Resume Previewer (PdfRenderer)
                 NativePdfResumePreview(
@@ -7837,6 +9102,709 @@ private fun AddPortfolioArtifactDialog(
 }
 
 // ============================================================================
+// SECTION 21B: CENTRAL CALENDAR, DEADLINE TRACKER & SCHEDULE EVENT MODAL
+// ============================================================================
+
+fun formatEventCountdown(event: CalendarEvent, nowMs: Long = System.currentTimeMillis()): String {
+    val effective = event.effectiveStatus(nowMs)
+    if (effective == CalendarEventStatus.COMPLETED) return "COMPLETED"
+    if (effective == CalendarEventStatus.CANCELLED) return "CANCELLED"
+    if (effective == CalendarEventStatus.OVERDUE) return "OVERDUE"
+    if (effective == CalendarEventStatus.IN_PROGRESS) return "LIVE NOW"
+    val diffMin = ((event.startAtMillis - nowMs) / 60_000L).coerceAtLeast(1L)
+    val days = diffMin / (60L * 24L)
+    val hours = (diffMin % (60L * 24L)) / 60L
+    val mins = diffMin % 60L
+    return when {
+        days > 0L -> "Due in ${days}d ${hours}h"
+        hours > 0L -> "Due in ${hours}h ${mins}m"
+        else -> "Due in ${mins}m"
+    }
+}
+
+private fun eventTypeColor(type: CalendarEventType): Color = when (type) {
+    CalendarEventType.PROJECT_DEADLINE -> NexaAmber
+    CalendarEventType.INTERVIEW -> ElectricCyan
+    CalendarEventType.MEETING -> NeuralIndigo
+}
+
+@Composable
+fun UpcomingScheduleGlanceCard(
+    events: List<CalendarEvent>,
+    onOpenCalendar: () -> Unit,
+    onJoinWebRtc: (CalendarEvent) -> Unit
+) {
+    val palette = LocalNexaPalette.current
+    val timeFmt = remember { DateTimeFormatter.ofPattern("MMM dd • HH:mm") }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                    Text("Upcoming Schedule & Deadlines", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+                TextButton(onClick = onOpenCalendar, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                    Text("Open Calendar", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            events.forEach { ev ->
+                val accent = eventTypeColor(ev.eventType)
+                val status = ev.effectiveStatus()
+                val countdown = formatEventCountdown(ev)
+                val timeStr = Instant.ofEpochMilli(ev.startAtMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .format(timeFmt)
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.surfaceElevated,
+                    border = BorderStroke(1.dp, if (status == CalendarEventStatus.OVERDUE) NexaRose.copy(alpha = 0.55f) else palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(ev.title, color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(timeStr, style = TabularNumberStyle.copy(fontSize = 10.sp), color = palette.textMuted)
+                                Text(
+                                    text = countdown,
+                                    style = TabularNumberStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = if (status == CalendarEventStatus.OVERDUE) NexaRose else accent
+                                )
+                            }
+                        }
+                        if (!ev.webrtcRoomLink.isNullOrBlank()) {
+                            Button(
+                                onClick = { onJoinWebRtc(ev) },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF0B0F19))
+                            ) {
+                                Text("Join WebRTC", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalendarScreen(
+    currentUser: UserAccount,
+    events: List<CalendarEvent>,
+    projects: List<Project>,
+    onCreateEvent: (CalendarEvent, Boolean) -> Result<CalendarEvent>,
+    onDeleteEvent: (String) -> Result<Unit>,
+    onJoinWebRtc: (CalendarEvent) -> Unit
+) {
+    val palette = LocalNexaPalette.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    var isMonthView by rememberSaveable { mutableStateOf(true) }
+    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    var filterType by remember { mutableStateOf<CalendarEventType?>(null) }
+    var filterDept by remember { mutableStateOf<StartupDepartment?>(null) }
+    var showCreateSheet by remember { mutableStateOf(false) }
+
+    val currentMonth = remember { YearMonth.now() }
+    val startMonth = remember { currentMonth.minusMonths(3) }
+    val endMonth = remember { currentMonth.plusMonths(6) }
+    val daysOfWeekList = remember { daysOfWeek(firstDayOfWeek = DayOfWeek.MONDAY) }
+
+    val monthState = rememberCalendarState(
+        startMonth = startMonth,
+        endMonth = endMonth,
+        firstVisibleMonth = currentMonth,
+        firstDayOfWeek = DayOfWeek.MONDAY
+    )
+    val weekState = rememberWeekCalendarState(
+        startDate = LocalDate.now().minusWeeks(4),
+        endDate = LocalDate.now().plusWeeks(12),
+        firstVisibleWeekDate = LocalDate.now(),
+        firstDayOfWeek = DayOfWeek.MONDAY
+    )
+
+    val filteredEvents = remember(events, filterType, filterDept) {
+        events.filter { ev ->
+            (filterType == null || ev.eventType == filterType) &&
+                (filterDept == null || ev.department == filterDept)
+        }
+    }
+    val eventsByDate = remember(filteredEvents) {
+        filteredEvents.groupBy { it.startLocalDate() }
+    }
+    val selectedDayEvents = remember(eventsByDate, selectedDate, filteredEvents) {
+        val exact = eventsByDate[selectedDate].orEmpty()
+        if (exact.isNotEmpty()) exact else filteredEvents
+    }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("MMM dd, HH:mm") }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Central Calendar & Deadlines", color = palette.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                    Text(
+                        text = "${filteredEvents.size} scheduled • ${filteredEvents.count { it.effectiveStatus() == CalendarEventStatus.OVERDUE }} overdue",
+                        style = TabularNumberStyle.copy(fontSize = 11.sp),
+                        color = palette.textMuted
+                    )
+                }
+                Button(
+                    onClick = { showCreateSheet = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF0B0F19))
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Schedule", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = isMonthView,
+                        onClick = { isMonthView = true },
+                        label = { Text("Month Grid", fontSize = 11.sp) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = !isMonthView,
+                        onClick = { isMonthView = false },
+                        label = { Text("Week Agenda", fontSize = 11.sp) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = filterType == null,
+                        onClick = { filterType = null },
+                        label = { Text("All Types", fontSize = 11.sp) }
+                    )
+                }
+                items(CalendarEventType.entries) { evType ->
+                    FilterChip(
+                        selected = filterType == evType,
+                        onClick = { filterType = if (filterType == evType) null else evType },
+                        label = { Text(evType.label, fontSize = 11.sp) }
+                    )
+                }
+            }
+        }
+
+        if (currentUser.isAdmin) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = filterDept == null,
+                            onClick = { filterDept = null },
+                            label = { Text("All Depts", fontSize = 11.sp) }
+                        )
+                    }
+                    items(StartupDepartment.assignable) { dept ->
+                        FilterChip(
+                            selected = filterDept == dept,
+                            onClick = { filterDept = if (filterDept == dept) null else dept },
+                            label = { Text(dept.shortLabel, fontSize = 11.sp) }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val headerTitle = if (isMonthView) {
+                            "${monthState.firstVisibleMonth.yearMonth.month.getDisplayName(JavaTextStyle.FULL, Locale.US)} ${monthState.firstVisibleMonth.yearMonth.year}"
+                        } else {
+                            "Week of ${selectedDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
+                        }
+                        Text(headerTitle, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChartLegendDot("Deadlines", NexaAmber)
+                            ChartLegendDot("Interviews", ElectricCyan)
+                            ChartLegendDot("Meetings", NeuralIndigo)
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        daysOfWeekList.forEach { dow ->
+                            Text(
+                                text = dow.getDisplayName(JavaTextStyle.SHORT, Locale.US),
+                                color = palette.textMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (isMonthView) {
+                        HorizontalCalendar(
+                            state = monthState,
+                            dayContent = { day ->
+                                val isCurrentMonth = day.position == DayPosition.MonthDate
+                                val isSelected = day.date == selectedDate
+                                val dayEvents = eventsByDate[day.date].orEmpty()
+                                CalendarDayCell(
+                                    date = day.date,
+                                    isCurrentMonth = isCurrentMonth,
+                                    isSelected = isSelected,
+                                    dayEvents = dayEvents,
+                                    onClick = { selectedDate = day.date }
+                                )
+                            }
+                        )
+                    } else {
+                        WeekCalendar(
+                            state = weekState,
+                            dayContent = { day ->
+                                val isSelected = day.date == selectedDate
+                                val dayEvents = eventsByDate[day.date].orEmpty()
+                                CalendarDayCell(
+                                    date = day.date,
+                                    isCurrentMonth = true,
+                                    isSelected = isSelected,
+                                    dayEvents = dayEvents,
+                                    onClick = { selectedDate = day.date }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            val showingExact = eventsByDate[selectedDate]?.isNotEmpty() == true
+            Text(
+                text = if (showingExact) "Agenda for ${selectedDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
+                else "All Upcoming Deadlines, Interviews & Meetings",
+                color = palette.textPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+        }
+
+        if (selectedDayEvents.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surface,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No events match your active calendar filters. Tap Schedule to create a deadline, meeting, or WebRTC sync.",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(selectedDayEvents, key = { it.id }) { ev ->
+                val accent = eventTypeColor(ev.eventType)
+                val status = ev.effectiveStatus()
+                val countdown = formatEventCountdown(ev)
+                val startText = Instant.ofEpochMilli(ev.startAtMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .format(timeFormatter)
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.surface),
+                    border = BorderStroke(1.dp, if (status == CalendarEventStatus.OVERDUE) NexaRose.copy(alpha = 0.6f) else accent.copy(alpha = 0.4f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(6.dp), color = accent.copy(alpha = 0.16f)) {
+                                    Text(
+                                        text = ev.eventType.label,
+                                        color = accent,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (status == CalendarEventStatus.OVERDUE) NexaRose.copy(alpha = 0.18f) else palette.surfaceElevated
+                                ) {
+                                    Text(
+                                        text = countdown,
+                                        style = TabularNumberStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = if (status == CalendarEventStatus.OVERDUE) NexaRose else NexaEmerald,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            if (currentUser.isAdmin || ev.organizerId == currentUser.id) {
+                                IconButton(
+                                    onClick = {
+                                        onDeleteEvent(ev.id).onSuccess {
+                                            Toast.makeText(context, "Calendar event removed.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete Event", tint = NexaRose, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+
+                        Text(ev.title, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        if (ev.description.isNotBlank()) {
+                            Text(ev.description, color = palette.textSecondary, fontSize = 12.sp)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "$startText • ${ev.scope.label}${ev.department?.let { " (${it.shortLabel})" } ?: ""}",
+                                    style = TabularNumberStyle.copy(fontSize = 11.sp),
+                                    color = palette.textMuted
+                                )
+                                Text(
+                                    text = "Advance alerts: ${ev.reminderLeadMinutes.joinToString(", ") { if (it >= 60) "${it / 60}h" else "${it}m" }}",
+                                    color = palette.textMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            if (!ev.webrtcRoomLink.isNullOrBlank()) {
+                                Button(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onJoinWebRtc(ev)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF0B0F19))
+                                ) {
+                                    Icon(Icons.Filled.VideoCall, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Join WebRTC", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateSheet) {
+        ScheduleCalendarEventSheet(
+            currentUser = currentUser,
+            projects = projects,
+            onDismiss = { showCreateSheet = false },
+            onSave = { newEvent, force ->
+                onCreateEvent(newEvent, force)
+                    .onSuccess {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        }
+                        Toast.makeText(context, "Scheduled '${it.title}' with OS advance reminders!", Toast.LENGTH_LONG).show()
+                        showCreateSheet = false
+                    }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    date: LocalDate,
+    isCurrentMonth: Boolean,
+    isSelected: Boolean,
+    dayEvents: List<CalendarEvent>,
+    onClick: () -> Unit
+) {
+    val palette = LocalNexaPalette.current
+    val isToday = date == LocalDate.now()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                when {
+                    isSelected -> ElectricCyan.copy(alpha = 0.22f)
+                    isToday -> NeuralIndigo.copy(alpha = 0.16f)
+                    else -> Color.Transparent
+                }
+            )
+            .clickable(enabled = isCurrentMonth, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = date.dayOfMonth.toString(),
+            style = TabularNumberStyle.copy(
+                fontSize = 12.sp,
+                fontWeight = if (isSelected || isToday) FontWeight.ExtraBold else FontWeight.Medium
+            ),
+            color = when {
+                !isCurrentMonth -> palette.textMuted.copy(alpha = 0.35f)
+                isSelected -> ElectricCyan
+                else -> palette.textPrimary
+            }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            dayEvents.map { it.eventType }.distinct().take(3).forEach { type ->
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(eventTypeColor(type))
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScheduleCalendarEventSheet(
+    currentUser: UserAccount,
+    projects: List<Project>,
+    onDismiss: () -> Unit,
+    onSave: (CalendarEvent, Boolean) -> Result<CalendarEvent>
+) {
+    val palette = LocalNexaPalette.current
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var eventType by remember { mutableStateOf(CalendarEventType.MEETING) }
+    var scope by remember { mutableStateOf(CalendarScope.DEPARTMENT) }
+    var department by remember {
+        mutableStateOf(if (currentUser.activeDepartment != StartupDepartment.UNASSIGNED) currentUser.activeDepartment else StartupDepartment.AI_RESEARCH)
+    }
+    var selectedProjectId by remember { mutableStateOf(projects.firstOrNull()?.id) }
+    var hoursFromNow by remember { mutableIntStateOf(3) }
+    var includeWebRtc by remember { mutableStateOf(true) }
+    var remind15m by remember { mutableStateOf(true) }
+    var remind1h by remember { mutableStateOf(true) }
+    var remind24h by remember { mutableStateOf(true) }
+    var forceOverride by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .imePadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Schedule Deadline, Meeting or Huddle", color = palette.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Event / Deadline Title *") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Agenda or Milestone Notes") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            Text("Event Type", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(CalendarEventType.entries) { type ->
+                    FilterChip(
+                        selected = eventType == type,
+                        onClick = { eventType = type },
+                        label = { Text(type.label, fontSize = 11.sp) }
+                    )
+                }
+            }
+
+            Text("Visibility Scope", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            val allowedScopes = if (currentUser.isAdmin) CalendarScope.entries else listOf(CalendarScope.DEPARTMENT, CalendarScope.PROJECT_TEAM, CalendarScope.DIRECT)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(allowedScopes) { s ->
+                    FilterChip(
+                        selected = scope == s,
+                        onClick = { scope = s },
+                        label = { Text(s.label, fontSize = 11.sp) }
+                    )
+                }
+            }
+
+            if (currentUser.isAdmin && scope != CalendarScope.GLOBAL) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(StartupDepartment.assignable) { d ->
+                        FilterChip(
+                            selected = department == d,
+                            onClick = { department = d },
+                            label = { Text(d.shortLabel, fontSize = 11.sp) }
+                        )
+                    }
+                }
+            }
+
+            Text("Schedule Start Window", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf(1 to "In 1 hour", 3 to "In 3 hours", 24 to "Tomorrow", 72 to "In 3 days")) { (hrs, lbl) ->
+                    FilterChip(
+                        selected = hoursFromNow == hrs,
+                        onClick = { hoursFromNow = hrs },
+                        label = { Text(lbl, fontSize = 11.sp) }
+                    )
+                }
+            }
+
+            Text("Automated Advance Reminders (WorkManager)", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = remind15m, onClick = { remind15m = !remind15m }, label = { Text("15m before", fontSize = 11.sp) })
+                FilterChip(selected = remind1h, onClick = { remind1h = !remind1h }, label = { Text("1h before", fontSize = 11.sp) })
+                FilterChip(selected = remind24h, onClick = { remind24h = !remind24h }, label = { Text("24h before", fontSize = 11.sp) })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Attach auto-generated WebRTC Huddle Link", color = palette.textPrimary, fontSize = 12.sp)
+                Switch(checked = includeWebRtc, onCheckedChange = { includeWebRtc = it })
+            }
+
+            if (errorMsg != null) {
+                Text(errorMsg!!, color = NexaRose, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = forceOverride, onCheckedChange = { forceOverride = it })
+                    Text("Force schedule despite attendee conflict", color = NexaAmber, fontSize = 11.sp)
+                }
+            }
+
+            Button(
+                onClick = {
+                    if (title.trim().length < 2) {
+                        errorMsg = "Please enter an event title."
+                        return@Button
+                    }
+                    val startMs = System.currentTimeMillis() + hoursFromNow * 60L * 60_000L
+                    val leads = buildList {
+                        if (remind24h) add(1440)
+                        if (remind1h) add(60)
+                        if (remind15m) add(15)
+                    }.ifEmpty { listOf(15) }
+                    val roomLink = if (includeWebRtc) {
+                        "nexaops://interview/room/room-huddle-${UUID.randomUUID().toString().take(6)}?token=${PasswordHasher.generateGuestToken()}"
+                    } else null
+
+                    val ev = CalendarEvent(
+                        id = "cal-${UUID.randomUUID().toString().take(8)}",
+                        title = title.trim(),
+                        description = description.trim(),
+                        eventType = eventType,
+                        scope = scope,
+                        department = if (scope == CalendarScope.GLOBAL) null else department,
+                        projectId = if (scope == CalendarScope.PROJECT_TEAM) selectedProjectId else null,
+                        organizerId = currentUser.id,
+                        attendeeIds = listOf(currentUser.id),
+                        startAtMillis = startMs,
+                        endAtMillis = startMs + 60L * 60_000L,
+                        webrtcRoomLink = roomLink,
+                        status = CalendarEventStatus.SCHEDULED,
+                        reminderLeadMinutes = leads
+                    )
+                    onSave(ev, forceOverride).onFailure { err ->
+                        errorMsg = err.message ?: "Unable to schedule event."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF0B0F19))
+            ) {
+                Text("Save Event & Schedule Reminders", fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(vertical = 4.dp))
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+// ============================================================================
 // SECTION 22: MAIN ACTIVITY, ADAPTIVE NAVIGATION & DEEP-LINK HOST
 // ============================================================================
 
@@ -7860,10 +9828,26 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ReminderScheduler.ensureNotificationChannel(this)
         parseWebRtcDeepLink(intent)?.let { incomingGuestInvite = it }
 
         setContent {
             var darkTheme by rememberSaveable { mutableStateOf(true) }
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+                onDispose {}
+            }
             NexaOpsTheme(darkTheme = darkTheme) {
                 NexaOpsAppRoot(
                     repo = repo,
@@ -7922,6 +9906,7 @@ fun NexaOpsAppRoot(
     val allNotifications by repo.notificationsFlow.collectAsStateWithLifecycle()
     val conversations by repo.conversationsFlow.collectAsStateWithLifecycle()
     val auditLogs by repo.auditLogsFlow.collectAsStateWithLifecycle()
+    val allCalendarEvents by repo.calendarEventsFlow.collectAsStateWithLifecycle()
 
     var currentUserId by rememberSaveable { mutableStateOf(repo.getRememberedUser()?.id) }
     var sessionRestoredAttempted by rememberSaveable { mutableStateOf(false) }
@@ -8086,6 +10071,7 @@ fun NexaOpsAppRoot(
             add(WorkspaceTab("dashboard", "Command", Icons.Filled.Dashboard))
             if (currentUser.isActiveEmployee) {
                 add(WorkspaceTab("projects", "Projects", Icons.AutoMirrored.Filled.Assignment))
+                add(WorkspaceTab("calendar", "Calendar", Icons.Filled.CalendarMonth))
             }
             if (currentUser.canViewHiring) {
                 add(WorkspaceTab("hiring", "Hiring", Icons.Filled.Groups))
@@ -8118,6 +10104,9 @@ fun NexaOpsAppRoot(
     }
     val departmentTelemetry = remember(users, projects) {
         repo.computeDepartmentTelemetry(users, projects)
+    }
+    val visibleCalendarEvents = remember(allCalendarEvents, currentUser, projects) {
+        allCalendarEvents.filter { repo.isCalendarEventVisibleTo(it, currentUser, projects) }
     }
 
     fun launchRoomForCandidate(candidate: Candidate) {
@@ -8227,6 +10216,7 @@ fun NexaOpsAppRoot(
                             projects = projects,
                             candidates = if (currentUser.canViewHiring) candidates else emptyList(),
                             auditLogs = if (currentUser.isAdmin) auditLogs else emptyList(),
+                            upcomingEvents = visibleCalendarEvents,
                             onCallCandidate = ::launchRoomForCandidate,
                             onOpenBroadcast = {
                                 if (currentUser.canBroadcastAnnouncements) {
@@ -8234,9 +10224,19 @@ fun NexaOpsAppRoot(
                                     showNotifsDialog = true
                                 }
                             },
+                            onJoinEventWebRtc = { activeTab = "webrtc" },
                             onNavigateTab = { target ->
                                 if (visibleTabs.any { it.id == target }) activeTab = target
                             }
+                        )
+
+                        "calendar" -> CalendarScreen(
+                            currentUser = currentUser,
+                            events = visibleCalendarEvents,
+                            projects = projects,
+                            onCreateEvent = { event, force -> repo.createCalendarEvent(currentUser, event, force) },
+                            onDeleteEvent = { eventId -> repo.deleteCalendarEvent(currentUser, eventId) },
+                            onJoinWebRtc = { activeTab = "webrtc" }
                         )
 
                         "projects" -> ProjectsView(
@@ -8250,7 +10250,9 @@ fun NexaOpsAppRoot(
                                     "Review" -> "Completed" to 100
                                     else -> "Backlog" to 15
                                 }
-                                repo.upsertProject(existing.copy(status = nextStatus, progress = nextProgress))
+                                val updatedProject = existing.copy(status = nextStatus, progress = nextProgress)
+                                repo.upsertProject(updatedProject)
+                                repo.syncProjectDeadlineToCalendar(updatedProject, currentUser.id)
                                 repo.pushNotification(
                                     NotificationItem(
                                         id = "ann-${System.currentTimeMillis()}",
@@ -8291,6 +10293,9 @@ fun NexaOpsAppRoot(
                                         stage = nextStage
                                     )
                                 )
+                            },
+                            onRescanResume = { cand ->
+                                repo.reparseCandidateResume(currentUser, cand.id)
                             },
                             onScheduleWebRtcInvite = { cand, slot, notes ->
                                 repo.scheduleWebRtcInterview(currentUser, cand.id, slot, notes)
@@ -8451,8 +10456,9 @@ fun NexaOpsAppRoot(
             onDismiss = { showCreateProjectDialog = false },
             onCreate = { newProject ->
                 repo.upsertProject(newProject)
+                repo.syncProjectDeadlineToCalendar(newProject, currentUser.id)
                 showCreateProjectDialog = false
-                Toast.makeText(context, "${newProject.code} created.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "${newProject.code} created & synced to Central Calendar.", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -8555,6 +10561,24 @@ fun PreviewSingleRoleProfile() {
             onSwitchDepartment = { _, _ -> Result.success(aiUser) },
             onAddPortfolio = { Result.success(aiUser) },
             onLogout = {}
+        )
+    }
+}
+
+@Preview(name = "Calendar - Compact Phone", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Calendar - Expanded Tablet", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+fun PreviewCalendarScreen() {
+    val repo = NexaOpsRepository(context = null)
+    val adminUser = repo.getDefaultUsers().first()
+    NexaOpsTheme(darkTheme = true) {
+        CalendarScreen(
+            currentUser = adminUser,
+            events = repo.getInitialCalendarEvents(),
+            projects = repo.getInitialProjects(),
+            onCreateEvent = { ev, _ -> Result.success(ev) },
+            onDeleteEvent = { Result.success(Unit) },
+            onJoinWebRtc = {}
         )
     }
 }

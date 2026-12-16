@@ -187,9 +187,12 @@ class NexaOpsDeployedE2ETest {
             waitForText("Admin Executive Command")
 
             // Verify Department Roster cards render live headcount & open Drill-Down BottomSheet
-            composeRule.onNodeWithText("Department Roster & Live Headcount").performScrollTo().assertIsDisplayed()
+            composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
+                .performScrollToNode(hasText("Department Roster & Live Headcount"))
+            composeRule.onNodeWithText("Department Roster & Live Headcount").assertIsDisplayed()
+            composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
+                .performScrollToNode(hasText("AI Research & Foundation Models", substring = true))
             composeRule.onNodeWithText("AI Research & Foundation Models", substring = true)
-                .performScrollTo()
                 .performClick()
             waitForText("Close Roster")
             composeRule.onNodeWithText("Dr. Elena Rostova", substring = true).assertIsDisplayed()
@@ -202,6 +205,8 @@ class NexaOpsDeployedE2ETest {
 
             // Toggle Dark Obsidian / Light Mode without crash or layout clipping
             composeRule.onNodeWithContentDescription("Switch Theme").performClick()
+            composeRule.onAllNodes(hasScrollToNodeAction()).onFirst()
+                .performScrollToNode(hasText("Admin Executive Command"))
             composeRule.onNodeWithText("Admin Executive Command").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Switch Theme").performClick()
         }

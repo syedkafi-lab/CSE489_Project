@@ -5,6 +5,7 @@ import {
   AnnouncementRecord,
   BillingOrder,
   BillingPlan,
+  CalendarEventRecord,
   InterviewRecord,
   JobApplication,
   JobPosition,
@@ -48,6 +49,7 @@ export class NexaOpsStore {
   readonly applications = new Map<string, JobApplication>();
   readonly interviews = new Map<string, InterviewRecord>();
   readonly announcements = new Map<string, AnnouncementRecord>();
+  readonly calendarEvents = new Map<string, CalendarEventRecord>();
   readonly messages: MessageRecord[] = [];
   readonly billingPlans = new Map<string, BillingPlan>();
   readonly billingOrders = new Map<string, BillingOrder>();
@@ -341,6 +343,11 @@ export class NexaOpsStore {
         location: "San Francisco / Remote",
         compensationBand: "$260k – $340k + Equity",
         isOpen: true,
+        minYearsExperience: 5,
+        requiredDegree: "M.Sc.",
+        mustHaveSkills: ["PyTorch", "Python", "RLHF", "Transformers"],
+        preferredSkills: ["CUDA", "vLLM", "C++"],
+        autoShortlistThreshold: 75,
       },
       {
         id: "pos-mlops-01",
@@ -350,6 +357,11 @@ export class NexaOpsStore {
         location: "New York / Remote",
         compensationBand: "$220k – $290k + Equity",
         isOpen: true,
+        minYearsExperience: 4,
+        requiredDegree: "B.Sc.",
+        mustHaveSkills: ["CUDA", "Kubernetes", "Python"],
+        preferredSkills: ["Rust", "vLLM", "Docker", "AWS"],
+        autoShortlistThreshold: 75,
       },
       {
         id: "pos-prod-01",
@@ -359,6 +371,11 @@ export class NexaOpsStore {
         location: "Remote (Global)",
         compensationBand: "$210k – $275k + Equity",
         isOpen: true,
+        minYearsExperience: 4,
+        requiredDegree: "B.Sc.",
+        mustHaveSkills: ["Kotlin", "WebRTC", "PostgreSQL"],
+        preferredSkills: ["TypeScript", "Redis", "Docker"],
+        autoShortlistThreshold: 75,
       },
       {
         id: "pos-hr-01",
@@ -368,6 +385,11 @@ export class NexaOpsStore {
         location: "Hybrid / Remote",
         compensationBand: "$145k – $185k + Equity",
         isOpen: true,
+        minYearsExperience: 3,
+        requiredDegree: "B.Sc.",
+        mustHaveSkills: ["Technical Recruiting", "ATS", "People Ops"],
+        preferredSkills: ["PostgreSQL", "Python"],
+        autoShortlistThreshold: 75,
       },
     ];
     seedPositions.forEach((pos) => this.positions.set(pos.id, pos));
@@ -389,6 +411,15 @@ export class NexaOpsStore {
         status: "SHORTLISTED",
         hrShortlisted: true,
         hrNotes: "Strong first-author NeurIPS papers; cleared initial screening for Admin review.",
+        parsedSummary: "Match 95% (AUTO SHORTLISTED) • 9 yrs exp • Degree: Ph.D. • Must-haves: 4/4",
+        extractedSkills: ["PyTorch", "Python", "RLHF", "Transformers", "CUDA", "vLLM"],
+        extractedYearsExp: 9,
+        extractedDegree: "Ph.D.",
+        matchScore: 95,
+        matchedMustHaves: ["PyTorch", "Python", "RLHF", "Transformers"],
+        missingMustHaves: [],
+        screeningTier: "AUTO_SHORTLISTED",
+        promptInjectionFlagged: false,
         offerCodeHash: null,
         offerCodeExpiresAt: null,
         offerCodeAttempts: 0,
@@ -412,6 +443,15 @@ export class NexaOpsStore {
         status: "HR_SCREENING",
         hrShortlisted: false,
         hrNotes: "Awaiting technical portfolio review.",
+        parsedSummary: "Match 68% (HR REVIEW) • 3.5 yrs exp • Degree: B.Sc. • Must-haves: 2/3 • Missing: Python",
+        extractedSkills: ["CUDA", "Kubernetes", "Rust", "vLLM", "Docker"],
+        extractedYearsExp: 3.5,
+        extractedDegree: "B.Sc.",
+        matchScore: 68,
+        matchedMustHaves: ["CUDA", "Kubernetes"],
+        missingMustHaves: ["Python"],
+        screeningTier: "HR_REVIEW",
+        promptInjectionFlagged: false,
         offerCodeHash: null,
         offerCodeExpiresAt: null,
         offerCodeAttempts: 0,
@@ -421,6 +461,67 @@ export class NexaOpsStore {
       },
     ];
     seedApps.forEach((a) => this.applications.set(a.id, a));
+
+    const nowMs = Date.now();
+    const seedEvents: CalendarEventRecord[] = [
+      {
+        id: "cal-seed-01",
+        title: "PRJ-101 Deadline: Nexa-3 Multimodal Reasoning Core",
+        description: "Final RLHF reward benchmark checkpoint freeze and safety report delivery.",
+        eventType: "PROJECT_DEADLINE",
+        scope: "PROJECT_TEAM",
+        department: "AI_RESEARCH",
+        projectId: "prj-01",
+        interviewId: null,
+        organizerId: "usr-admin-01",
+        attendeeIds: ["usr-admin-01", "usr-ai-01"],
+        guestEmail: null,
+        guestName: null,
+        startAt: new Date(nowMs + 3 * 60 * 60_000).toISOString(),
+        endAt: new Date(nowMs + 4 * 60 * 60_000).toISOString(),
+        webrtcRoomLink: null,
+        status: "SCHEDULED",
+        reminders: [
+          {
+            id: "rem-seed-01",
+            eventId: "cal-seed-01",
+            leadMinutes: 60,
+            triggerAt: new Date(nowMs + 2 * 60 * 60_000).toISOString(),
+            sentAt: null,
+          },
+        ],
+        createdAt: new Date(nowMs - 86_400_000).toISOString(),
+      },
+      {
+        id: "cal-seed-02",
+        title: "Executive All-Hands & Series B Demo Sync",
+        description: "Cross-department progress review with live WebRTC huddle.",
+        eventType: "MEETING",
+        scope: "GLOBAL",
+        department: null,
+        projectId: null,
+        interviewId: null,
+        organizerId: "usr-admin-01",
+        attendeeIds: ["usr-admin-01", "usr-hr-01", "usr-ai-01", "usr-mlops-01", "usr-prod-01"],
+        guestEmail: null,
+        guestName: null,
+        startAt: new Date(nowMs + 24 * 60 * 60_000).toISOString(),
+        endAt: new Date(nowMs + 25 * 60 * 60_000).toISOString(),
+        webrtcRoomLink: "nexaops://interview/room/room-allhands01?token=internal_sync_demo_token",
+        status: "SCHEDULED",
+        reminders: [
+          {
+            id: "rem-seed-02",
+            eventId: "cal-seed-02",
+            leadMinutes: 60,
+            triggerAt: new Date(nowMs + 23 * 60 * 60_000).toISOString(),
+            sentAt: null,
+          },
+        ],
+        createdAt: new Date(nowMs - 43_200_000).toISOString(),
+      },
+    ];
+    seedEvents.forEach((ev) => this.calendarEvents.set(ev.id, ev));
 
     const seedAnns: AnnouncementRecord[] = [
       {

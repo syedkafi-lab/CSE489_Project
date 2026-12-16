@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { AppConfig } from "../config";
+import { sanitizeTemplateField } from "../security/validators";
 
 export interface DispatchedEmail {
   id: string;
@@ -128,6 +129,39 @@ export class EmailService {
         `You have been selected to join ${department}.`,
         `Use your single-use onboarding offer code in the NexaOps Profile screen within 7 days: ${offerCode}`,
       ].join("\n"),
+    });
+  }
+
+  async sendCalendarReminderEmail(input: {
+    toEmail: string;
+    recipientName: string;
+    eventTitle: string;
+    startAtIso: string;
+    leadMinutes: number;
+    webrtcRoomLink?: string | null;
+  }): Promise<DispatchedEmail> {
+    const safeName = sanitizeTemplateField(input.recipientName);
+    const safeTitle = sanitizeTemplateField(input.eventTitle);
+    const leadLabel =
+      input.leadMinutes >= 1440
+        ? `${Math.round(input.leadMinutes / 60)} hours`
+        : input.leadMinutes >= 60
+        ? `${Math.round(input.leadMinutes / 60)} hour(s)`
+        : `${input.leadMinutes} minutes`;
+    const lines = [
+      `Hi ${safeName},`,
+      ``,
+      `Advance Reminder (${leadLabel} before start): ${safeTitle}`,
+      `Scheduled Time (UTC): ${input.startAtIso}`,
+    ];
+    if (input.webrtcRoomLink) {
+      lines.push(`Direct WebRTC Room Link: ${input.webrtcRoomLink}`);
+    }
+    return this.dispatch({
+      to: input.toEmail,
+      subject: `Reminder (${leadLabel}): ${safeTitle}`,
+      textBody: lines.join("\n"),
+      deepLinkUrl: input.webrtcRoomLink ?? undefined,
     });
   }
 

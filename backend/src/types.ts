@@ -21,6 +21,13 @@ export type AnnouncementCategory = "GENERAL" | "DEADLINE" | "CLIENT_MEETING" | "
 export type ProjectStatus = "Backlog" | "In Progress" | "Review" | "Completed";
 export type ProjectPriority = "Critical" | "High" | "Medium" | "Low";
 
+export type ScreeningTier = "AUTO_SHORTLISTED" | "HR_REVIEW" | "BELOW_THRESHOLD";
+export type DegreeLevel = "ANY" | "B.Sc." | "M.Sc." | "Ph.D.";
+
+export type CalendarEventType = "PROJECT_DEADLINE" | "INTERVIEW" | "MEETING";
+export type CalendarScope = "GLOBAL" | "DEPARTMENT" | "PROJECT_TEAM" | "DIRECT";
+export type CalendarEventStatus = "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "OVERDUE" | "CANCELLED";
+
 export interface PortfolioArtifact {
   id: string;
   title: string;
@@ -93,6 +100,11 @@ export interface JobPosition {
   location: string;
   compensationBand: string;
   isOpen: boolean;
+  minYearsExperience: number;
+  requiredDegree: DegreeLevel;
+  mustHaveSkills: string[];
+  preferredSkills: string[];
+  autoShortlistThreshold: number;
 }
 
 export interface JobApplication {
@@ -111,11 +123,49 @@ export interface JobApplication {
   status: ApplicationStatus;
   hrShortlisted: boolean;
   hrNotes: string;
+  parsedSummary: string;
+  extractedSkills: string[];
+  extractedYearsExp: number;
+  extractedDegree: string;
+  matchScore: number;
+  matchedMustHaves: string[];
+  missingMustHaves: string[];
+  screeningTier: ScreeningTier;
+  promptInjectionFlagged: boolean;
   offerCodeHash: string | null;
   offerCodeExpiresAt: number | null;
   offerCodeAttempts: number;
   offerCodeUsedAt: number | null;
   offerCodeTargetDepartment: StartupDepartment | null;
+  createdAt: string;
+}
+
+export interface EventReminderRecord {
+  id: string;
+  eventId: string;
+  leadMinutes: number;
+  triggerAt: string;
+  sentAt: string | null;
+}
+
+export interface CalendarEventRecord {
+  id: string;
+  title: string;
+  description: string;
+  eventType: CalendarEventType;
+  scope: CalendarScope;
+  department: StartupDepartment | null;
+  projectId: string | null;
+  interviewId: string | null;
+  organizerId: string;
+  attendeeIds: string[];
+  guestEmail: string | null;
+  guestName: string | null;
+  startAt: string;
+  endAt: string;
+  webrtcRoomLink: string | null;
+  status: CalendarEventStatus;
+  reminders: EventReminderRecord[];
   createdAt: string;
 }
 

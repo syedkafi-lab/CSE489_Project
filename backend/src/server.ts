@@ -1,8 +1,9 @@
 import http from "http";
 import { createNexaOpsApp } from "./app";
 import { attachSignalingServer } from "./realtime/signalingServer";
+import { startReminderWorker } from "./workers/reminderWorker";
 
-const { app, config, store, rateLimiter, pgClient } = createNexaOpsApp();
+const { app, config, store, rateLimiter, emailService, pgClient } = createNexaOpsApp();
 
 const server = http.createServer(app);
 // Vector #1 & Slow-Loris mitigation: strict HTTP parser & keepalive bounds
@@ -12,14 +13,16 @@ server.keepAliveTimeout = 15_000;
 server.maxHeadersCount = 64;
 
 const signaling = attachSignalingServer({ server, config, store, rateLimiter });
+const reminderWorker = startReminderWorker(store, emailService, 30_000);
 
 server.listen(config.port, () => {
   console.log(
-    `[NexaOps API + WS Signaling] Listening on port ${config.port} (env=${config.nodeEnv}, trustProxy=${config.trustProxyHops})`
+    `[NexaOps API + WS Signaling + Reminder Worker] Listening on port ${config.port} (env=${config.nodeEnv}, trustProxy=${config.trustProxyHops})`
   );
 });
 
 async function shutdown(): Promise<void> {
+  reminderWorker.stop();
   await signaling.close();
   server.close(async () => {
     await rateLimiter.close();

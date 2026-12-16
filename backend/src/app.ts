@@ -44,7 +44,13 @@ import {
   validateResumeBuffer,
 } from "./security/validators";
 import { EmailService } from "./services/emailService";
+import { screenResumeBufferForPosition } from "./services/resumeScreening";
 import { IsolatedResumeStorage } from "./services/storageService";
+import {
+  registerCalendarRoutes,
+  syncInterviewCalendarEvent,
+  syncProjectDeadlineEvent,
+} from "./routes/calendar";
 import { CONVERSATION_DEPARTMENT_ACL, NexaOpsStore } from "./store/dataStore";
 import { PostgresRlsClient } from "./store/postgresClient";
 import {
@@ -303,91 +309,127 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
     });
   });
 
+  const handlePublicApplicationUpload = async (req: Request, res: Response, forcedPositionId?: string) => {
+    const bodyWithPos = forcedPositionId ? { ...req.body, positionId: forcedPositionId } : req.body;
+    const parsed = publicApplicationSchema.safeParse(bodyWithPos);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_PAYLOAD", details: parsed.error.flatten() });
+      return;
+    }
+    const position = store.positions.get(parsed.data.positionId);
+    if (!position || !position.isOpen) {
+      res.status(404).json({ error: "POSITION_NOT_FOUND", message: "Open position not found." });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: "RESUME_REQUIRED", message: "A PDF or DOCX resume file is required." });
+      return;
+    }
+    const fileCheck = validateResumeBuffer(
+      req.file.buffer,
+      req.file.originalname,
+      req.file.mimetype
+    );
+    if (!fileCheck.ok) {
+      res.status(fileCheck.status).json({ error: "INVALID_RESUME_FILE", message: fileCheck.error });
+      return;
+    }
+
+    const storageKey = resumeStorage.save(req.file.buffer, fileCheck.meta.extension);
+    const screening = await screenResumeBufferForPosition(req.file.buffer, parsed.data.coverNote, position);
+    const derivedStatus = screening.autoShortlisted
+      ? "SHORTLISTED"
+      : screening.screeningTier === "HR_REVIEW"
+      ? "HR_SCREENING"
+      : "APPLIED";
+
+    const application: JobApplication = {
+      id: `app-${crypto.randomUUID().slice(0, 8)}`,
+      positionId: position.id,
+      positionTitle: position.title,
+      department: position.department,
+      applicantName: sanitizeTemplateField(parsed.data.applicantName),
+      applicantEmail: parsed.data.applicantEmail.toLowerCase(),
+      portfolioUrl: parsed.data.portfolioUrl,
+      coverNote: sanitizeTemplateField(parsed.data.coverNote),
+      resumeStorageKey: storageKey,
+      resumeOriginalName: fileCheck.meta.safeOriginalName,
+      resumeMimeType: fileCheck.meta.mimeType,
+      resumeSizeBytes: req.file.buffer.length,
+      status: derivedStatus,
+      hrShortlisted: screening.autoShortlisted,
+      hrNotes: screening.autoShortlisted
+        ? `Auto-shortlisted by deterministic resume screener (${screening.matchScore}%).`
+        : screening.missingMustHaves.length > 0
+        ? `Missing must-have skills: ${screening.missingMustHaves.join(", ")}`
+        : "",
+      parsedSummary: screening.parsedSummary,
+      extractedSkills: screening.extractedSkills,
+      extractedYearsExp: screening.extractedYearsExp,
+      extractedDegree: screening.extractedDegree,
+      matchScore: screening.matchScore,
+      matchedMustHaves: screening.matchedMustHaves,
+      missingMustHaves: screening.missingMustHaves,
+      screeningTier: screening.screeningTier,
+      promptInjectionFlagged: screening.promptInjectionFlagged,
+      offerCodeHash: null,
+      offerCodeExpiresAt: null,
+      offerCodeAttempts: 0,
+      offerCodeUsedAt: null,
+      offerCodeTargetDepartment: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    store.applications.set(application.id, application);
+    res.status(201).json({
+      applicationId: application.id,
+      positionTitle: application.positionTitle,
+      department: application.department,
+      status: application.status,
+      screeningTier: application.screeningTier,
+      matchScore: application.matchScore,
+      hrShortlisted: application.hrShortlisted,
+      extractedSkills: application.extractedSkills,
+      extractedYearsExp: application.extractedYearsExp,
+      extractedDegree: application.extractedDegree,
+      matchedMustHaves: application.matchedMustHaves,
+      missingMustHaves: application.missingMustHaves,
+      promptInjectionFlagged: application.promptInjectionFlagged,
+      resumeFileName: application.resumeOriginalName,
+      submittedAt: application.createdAt,
+    });
+  };
+
+  const rateLimitedUploadMiddleware = async (req: Request, res: Response, next: NextFunction) => {
+    const rl = await rateLimiter.consume(`apply:${clientIp(req)}`, 10, 15 * 60_000);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSeconds));
+      res.status(429).json({ error: "RATE_LIMITED", message: "Too many application submissions." });
+      return;
+    }
+    upload.single("resume")(req, res, (err) => {
+      if (err) {
+        if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+          res.status(413).json({ error: "FILE_TOO_LARGE", message: "Resume exceeds 10 MB limit." });
+          return;
+        }
+        res.status(400).json({ error: "UPLOAD_ERROR", message: "Invalid multipart file upload." });
+        return;
+      }
+      next();
+    });
+  };
+
   /**
    * [B-07]: Rate-limit BEFORE Multer memory buffering so rate-limited clients cannot allocate 10 MB RAM.
    */
-  app.post(
-    "/api/public/applications",
-    async (req, res, next) => {
-      const rl = await rateLimiter.consume(`apply:${clientIp(req)}`, 10, 15 * 60_000);
-      if (!rl.allowed) {
-        res.setHeader("Retry-After", String(rl.retryAfterSeconds));
-        res.status(429).json({ error: "RATE_LIMITED", message: "Too many application submissions." });
-        return;
-      }
-      upload.single("resume")(req, res, (err) => {
-        if (err) {
-          if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
-            res.status(413).json({ error: "FILE_TOO_LARGE", message: "Resume exceeds 10 MB limit." });
-            return;
-          }
-          res.status(400).json({ error: "UPLOAD_ERROR", message: "Invalid multipart file upload." });
-          return;
-        }
-        next();
-      });
-    },
-    async (req, res) => {
-      const parsed = publicApplicationSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: "INVALID_PAYLOAD", details: parsed.error.flatten() });
-        return;
-      }
-      const position = store.positions.get(parsed.data.positionId);
-      if (!position || !position.isOpen) {
-        res.status(404).json({ error: "POSITION_NOT_FOUND", message: "Open position not found." });
-        return;
-      }
-      if (!req.file) {
-        res.status(400).json({ error: "RESUME_REQUIRED", message: "A PDF or DOCX resume file is required." });
-        return;
-      }
-      const fileCheck = validateResumeBuffer(
-        req.file.buffer,
-        req.file.originalname,
-        req.file.mimetype
-      );
-      if (!fileCheck.ok) {
-        res.status(fileCheck.status).json({ error: "INVALID_RESUME_FILE", message: fileCheck.error });
-        return;
-      }
+  app.post("/api/public/applications", rateLimitedUploadMiddleware, async (req, res) => {
+    await handlePublicApplicationUpload(req, res);
+  });
 
-      const storageKey = resumeStorage.save(req.file.buffer, fileCheck.meta.extension);
-      const application: JobApplication = {
-        id: `app-${crypto.randomUUID().slice(0, 8)}`,
-        positionId: position.id,
-        positionTitle: position.title,
-        department: position.department,
-        applicantName: sanitizeTemplateField(parsed.data.applicantName),
-        applicantEmail: parsed.data.applicantEmail.toLowerCase(),
-        portfolioUrl: parsed.data.portfolioUrl,
-        coverNote: sanitizeTemplateField(parsed.data.coverNote),
-        resumeStorageKey: storageKey,
-        resumeOriginalName: fileCheck.meta.safeOriginalName,
-        resumeMimeType: fileCheck.meta.mimeType,
-        resumeSizeBytes: req.file.buffer.length,
-        status: "APPLIED",
-        hrShortlisted: false,
-        hrNotes: "",
-        offerCodeHash: null,
-        offerCodeExpiresAt: null,
-        offerCodeAttempts: 0,
-        offerCodeUsedAt: null,
-        offerCodeTargetDepartment: null,
-        createdAt: new Date().toISOString(),
-      };
-
-      store.applications.set(application.id, application);
-      res.status(201).json({
-        applicationId: application.id,
-        positionTitle: application.positionTitle,
-        department: application.department,
-        status: application.status,
-        resumeFileName: application.resumeOriginalName,
-        submittedAt: application.createdAt,
-      });
-    }
-  );
+  app.post("/api/public/positions/:positionId/apply", rateLimitedUploadMiddleware, async (req, res) => {
+    await handlePublicApplicationUpload(req, res, String(req.params.positionId));
+  });
 
   // --------------------------------------------------------------------------
   // AUTHENTICATION — Dual-Tier RBAC, Zero-Trust Admin OTP, Logout Revocation
@@ -1038,6 +1080,8 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
   app.get("/api/hr/applications", requireAuth, requireHrOrAdmin, (req, res) => {
     const shortlistedOnly = req.query.shortlistedOnly === "true";
     const deptFilter = typeof req.query.department === "string" ? req.query.department : undefined;
+    const tierFilter = typeof req.query.tier === "string" ? req.query.tier : undefined;
+    const minScore = typeof req.query.minScore === "string" ? Number(req.query.minScore) : NaN;
     const allApps = [...store.applications.values()];
 
     const countsByPosition: Record<string, { total: number; shortlisted: number }> = {};
@@ -1054,6 +1098,9 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
     const filtered = allApps
       .filter((a) => !shortlistedOnly || a.hrShortlisted)
       .filter((a) => !deptFilter || deptFilter === "ALL" || a.department === deptFilter)
+      .filter((a) => !tierFilter || tierFilter === "ALL" || a.screeningTier === tierFilter)
+      .filter((a) => Number.isNaN(minScore) || a.matchScore >= minScore)
+      .sort((a, b) => b.matchScore - a.matchScore)
       .map((a) => ({
         id: a.id,
         positionId: a.positionId,
@@ -1069,6 +1116,15 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
         status: a.status,
         hrShortlisted: a.hrShortlisted,
         hrNotes: a.hrNotes,
+        parsedSummary: a.parsedSummary,
+        extractedSkills: a.extractedSkills,
+        extractedYearsExp: a.extractedYearsExp,
+        extractedDegree: a.extractedDegree,
+        matchScore: a.matchScore,
+        matchedMustHaves: a.matchedMustHaves,
+        missingMustHaves: a.missingMustHaves,
+        screeningTier: a.screeningTier,
+        promptInjectionFlagged: a.promptInjectionFlagged,
         offerIssued: a.offerCodeHash !== null,
         createdAt: a.createdAt,
       }));
@@ -1076,8 +1132,57 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
     res.json({
       totalApplications: allApps.length,
       shortlistedCount: allApps.filter((a) => a.hrShortlisted).length,
+      autoShortlistedCount: allApps.filter((a) => a.screeningTier === "AUTO_SHORTLISTED").length,
       countsByPosition,
       applications: filtered,
+    });
+  });
+
+  app.post("/api/hr/applications/:applicationId/reparse", requireAuth, requireHrOrAdmin, async (req, res) => {
+    const appItem = store.applications.get(String(req.params.applicationId));
+    if (!appItem) {
+      res.status(404).json({ error: "APPLICATION_NOT_FOUND", message: "Application not found." });
+      return;
+    }
+    const position = store.positions.get(appItem.positionId);
+    if (!position) {
+      res.status(404).json({ error: "POSITION_NOT_FOUND", message: "Linked position not found." });
+      return;
+    }
+    let bytes: Buffer = Buffer.alloc(0);
+    try {
+      bytes = resumeStorage.read(appItem.resumeStorageKey) ?? Buffer.alloc(0);
+    } catch {
+      bytes = Buffer.alloc(0);
+    }
+    const screening = await screenResumeBufferForPosition(bytes, appItem.coverNote, position);
+    appItem.parsedSummary = screening.parsedSummary;
+    appItem.extractedSkills = screening.extractedSkills;
+    appItem.extractedYearsExp = screening.extractedYearsExp;
+    appItem.extractedDegree = screening.extractedDegree;
+    appItem.matchScore = screening.matchScore;
+    appItem.matchedMustHaves = screening.matchedMustHaves;
+    appItem.missingMustHaves = screening.missingMustHaves;
+    appItem.screeningTier = screening.screeningTier;
+    appItem.promptInjectionFlagged = screening.promptInjectionFlagged;
+    if (screening.autoShortlisted && appItem.status !== "HIRED" && appItem.status !== "REJECTED") {
+      appItem.hrShortlisted = true;
+      if (appItem.status === "APPLIED" || appItem.status === "HR_SCREENING") {
+        appItem.status = "SHORTLISTED";
+      }
+    }
+    res.json({
+      id: appItem.id,
+      matchScore: appItem.matchScore,
+      screeningTier: appItem.screeningTier,
+      hrShortlisted: appItem.hrShortlisted,
+      extractedSkills: appItem.extractedSkills,
+      extractedYearsExp: appItem.extractedYearsExp,
+      extractedDegree: appItem.extractedDegree,
+      matchedMustHaves: appItem.matchedMustHaves,
+      missingMustHaves: appItem.missingMustHaves,
+      parsedSummary: appItem.parsedSummary,
+      promptInjectionFlagged: appItem.promptInjectionFlagged,
     });
   });
 
@@ -1265,8 +1370,22 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
           magicToken,
         });
 
+        // Cross-module auto-sync: automatically create linked INTERVIEW calendar event + advance reminders
+        const calendarEvent = syncInterviewCalendarEvent(store, {
+          interviewId: interview.id,
+          interviewerId: principal.sub,
+          department: appItem.department,
+          candidateName: appItem.applicantName,
+          candidateEmail: appItem.applicantEmail,
+          positionTitle: appItem.positionTitle,
+          scheduledAtIso: parsed.data.scheduledAtIso,
+          webrtcRoomLink: emailRecord.deepLinkUrl ?? `nexaops://interview/room/${roomId}?token=${magicToken}`,
+          notes: parsed.data.notes,
+        });
+
         const responseBody = {
           interviewId: interview.id,
+          calendarEventId: calendarEvent.id,
           roomId: interview.roomId,
           scheduledAt: interview.scheduledAt,
           deepLinkUrl: emailRecord.deepLinkUrl,
@@ -1504,7 +1623,8 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
       isPublic,
     };
     store.projects.set(project.id, project);
-    res.status(201).json({ project });
+    const deadlineEvent = syncProjectDeadlineEvent(store, project, principal.sub);
+    res.status(201).json({ project, calendarEventId: deadlineEvent.id });
   });
 
   app.patch("/api/projects/:projectId/stage", requireAuth, requireOnboarded, (req: AuthenticatedRequest, res) => {
@@ -1524,6 +1644,7 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
     }
     proj.status = parsed.data.status;
     proj.progress = parsed.data.progress;
+    syncProjectDeadlineEvent(store, proj, req.principal!.sub);
     res.json({ project: proj });
   });
 
@@ -1832,6 +1953,17 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
     });
 
     res.status(outcome.status).json(outcome.body);
+  });
+
+  // --------------------------------------------------------------------------
+  // CENTRAL CALENDAR, DEADLINE TRACKER & ADVANCE REMINDER ROUTES
+  // --------------------------------------------------------------------------
+  registerCalendarRoutes({
+    app,
+    store,
+    emailService,
+    requireAuth,
+    requireOnboarded,
   });
 
   // [B-12]: Map malformed JSON syntax errors cleanly to 400 without leaking stack traces
