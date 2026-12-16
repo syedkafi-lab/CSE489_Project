@@ -3,16 +3,16 @@
 > **Author:** Sayed Kafi (Student ID: `23101135`)  
 > **Course:** CSE 489 — Mobile Application Development (BRAC University)  
 > **Repository:** `https://github.com/syedkafi-lab/CSE489_Project.git`  
-> **Architecture:** Single-File Kotlin + Jetpack Compose Android Client (`MainActivity.kt`) + Security-Hardened TypeScript/Express/PostgreSQL 16+ Backend API + WebSocket WebRTC Signaling
+> **Architecture:** Single-File Kotlin + Jetpack Compose Android Client (`MainActivity.kt`, 10,585 lines) + Security-Hardened TypeScript/Express/PostgreSQL 16+ Backend API + Automated Resume Screener + Central Calendar & Advance Reminder Workers + WebSocket WebRTC Signaling
 
 ---
 
 ## 1. Executive Overview
-**NexaOps AI** is a full-stack AI startup SaaS management, HR recruitment, project tracking, and real-time WebRTC interviewing platform engineered for universal Android device compatibility (phones, foldables, and tablets) and production-grade zero-trust security.
+**NexaOps AI** is a full-stack AI startup SaaS management, automated resume-screening HR recruitment, central calendar & deadline tracking, project tracking, and real-time WebRTC interviewing platform engineered for universal Android device compatibility (phones, foldables, and tablets) and production-grade zero-trust security.
 
-Unlike prototype apps that hardcode permissions in UI buttons, NexaOps pairs:
-1. **An Offline-First, Single-File Android Client** ([`MainActivity.kt`](../app/src/main/java/com/nexaops/saas/MainActivity.kt), 8,573 lines organized into 23 cleanly demarcated sections) backed by **Room v2** reactive `Flow<T>` DAOs and **Android Keystore AES-256-GCM** encrypted session storage.
-2. **An Authoritative Security-Hardened Backend API** ([`backend/src/app.ts`](../backend/src/app.ts)) enforcing **RS256 Asymmetric JWTs**, **Argon2id password hashing**, **PostgreSQL 16+ Row-Level Security (RLS)**, **`WITH (security_invoker = true)` views**, **CSWSH-safe WebSocket signaling**, and **NGINX HTTP/2 Rapid Reset edge protection**.
+NexaOps pairs:
+1. **An Offline-First, Single-File Android Client** ([`MainActivity.kt`](../app/src/main/java/com/nexaops/saas/MainActivity.kt), 10,585 lines organized into 24 cleanly demarcated sections) backed by **Room v3** reactive `Flow<T>` DAOs, **PDFBox + ML Kit OCR** offline resume screening, **Kizitonwose Compose Calendar**, **WorkManager** OS reminders, and **Android Keystore AES-256-GCM** encrypted session storage.
+2. **An Authoritative Security-Hardened Backend API** ([`backend/src/app.ts`](../backend/src/app.ts)) enforcing **RS256 Asymmetric JWTs**, **Argon2id password hashing**, **PostgreSQL 16+ Row-Level Security (RLS)**, **`WITH (security_invoker = true)` views**, **`pdf-parse` automated resume screening**, **Central Calendar & 30-second Reminder Worker**, **CSWSH-safe WebSocket signaling**, and **NGINX HTTP/2 Rapid Reset edge protection**.
 
 ---
 
@@ -25,23 +25,27 @@ Unlike prototype apps that hardcode permissions in UI buttons, NexaOps pairs:
 | **Build System** | Gradle / AGP / KSP | `9.6.0` / `9.5.3` / `2.2.10-2.0.2` | `compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`, JVM 17 |
 | **UI Framework** | Jetpack Compose BOM + Material 3 | `2025.05.00` | Declarative Obsidian dark / high-contrast light design system |
 | **Adaptive Layouts** | `material3-adaptive-navigation-suite` | `1.1.0` | Automatic `BottomBar` (Compact), `NavigationRail` (Medium), `PermanentNavigationDrawer` (Expanded) |
-| **Local Database** | AndroidX Room (`room-runtime`, `room-ktx`) | `2.7.1` | 6 relational SQLite tables exposing reactive `Flow<List<T>>` |
+| **Local Database** | AndroidX Room (`room-runtime`, `room-ktx`) | `2.7.1` | 7 relational SQLite tables (v3) exposing reactive `Flow<List<T>>` |
 | **Secure Storage** | Android Keystore (`AES/GCM/NoPadding`) | Platform API 26+ | Hardware-backed 256-bit AEAD encryption with AAD key binding |
+| **Offline PDF Parser** | `pdfbox-android` + ML Kit Text Recognition | `2.0.27.0` / `16.0.1` | Offline 15-page digital PDF extraction + OCR fallback for scanned resumes |
+| **Central Calendar** | `com.kizitonwose.calendar:compose` | `2.9.0` | Interactive Month Grid (`HorizontalCalendar`) + Week Agenda (`WeekCalendar`) |
+| **OS Reminders** | `androidx.work:work-runtime-ktx` | `2.10.0` | Unique background `WorkManager` tasks + `nexaops_calendar_reminders` channel |
 | **Analytics Charts** | Vico Compose Material 3 (`vico-compose-m3`) | `2.1.3` | Scrubbable multi-series telemetry line & column charts |
 | **Video / Camera** | CameraX (`core`, `camera2`, `lifecycle`, `view`) | `1.4.0` | Lifecycle-safe live hardware preview + front/rear toggle |
 | **PDF Viewing** | Android Native `android.graphics.pdf.PdfRenderer` | Platform | Zero-external-dependency in-app resume rendering with `%PDF-` magic-byte check |
-| **Networking** | OkHttp + Kotlinx Serialization JSON | `4.12.0` / `1.7.3` | Authoritative backend sync (`API_BASE_URL` via `local.properties`) |
-| **Testing** | JUnit 4 + Compose UI Test + Espresso | `4.13.2` / `3.7.0` | Unit tests + 8-workflow live instrumented E2E suite |
+| **Networking** | OkHttp + Kotlinx Serialization JSON | `4.12.0` / `1.8.1` | Authoritative backend sync (`API_BASE_URL` via `local.properties`) |
+| **Testing** | JUnit 4 + Compose UI Test + Espresso | `4.13.2` / `3.7.0` | 7 JVM unit tests + 8-workflow live instrumented E2E suite |
 
 ### 2.2 Authoritative Backend & Edge (`backend/`)
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
 | **Runtime & Framework** | Node.js 24 LTS + TypeScript 5.8 + Express 4 | Strict typed REST API with `trust proxy = 1` and zero-secret client separation |
-| **Primary Database** | PostgreSQL 16+ (`backend/migrations/001_init.sql`) | ACID transactions, `CHECK` constraints, Row-Level Security (RLS), `security_invoker = true` views |
+| **Primary Database** | PostgreSQL 16+ (`migrations/001–003.sql`) | ACID transactions, `CHECK` constraints, Row-Level Security (RLS), `security_invoker = true` views |
+| **Resume Screening** | `pdf-parse` (`1.1.1`) + Deterministic Rubric | 15-page cap, alias-normalized skill extraction, 45/25/15/15 weighted scoring, prompt-injection isolation |
+| **Calendar & Reminders** | `routes/calendar.ts` + `workers/reminderWorker.ts` | RBAC-scoped events, `409` conflict detection, project/interview auto-sync, 30s atomic reminder dispatcher |
 | **Ephemeral / Real-Time** | Redis 7 + WebSocket (`ws`) | Sliding-window rate limiting (`429`), WebRTC signaling presence & SDP/ICE relay |
 | **Cryptography** | Native `crypto.argon2` (Argon2id), RS256 JWT, AES-256-GCM, HMAC-SHA256 | Zero symmetric-key JWT confusion, constant-time `timingSafeEqual`, CSPRNG `randomBytes(32)` |
 | **Validation** | Zod Strict Schemas + Linear-Time Bounds | Strips mass-assignment fields (`system_role`, `hr_shortlisted`), blocks Prototype Pollution & ReDoS |
-| **File Security** | Isolated Storage Service + Magic-Byte Inspector | 10 MB cap, `%PDF-` / `PK` DOCX check + XXE `<!DOCTYPE>`/`<!ENTITY>` rejection, UUID renaming |
 | **Edge Proxy** | NGINX (`backend/edge/nginx.conf`) | HTTP/2 Rapid Reset (`CVE-2023-44487`) stream/request caps + unkeyed forwarding header stripping |
 
 ---
@@ -49,101 +53,69 @@ Unlike prototype apps that hardcode permissions in UI buttons, NexaOps pairs:
 ## 3. Feature & Functionality Breakdown
 
 ### Module A — Public Company Overview, AI Sandbox & Careers Portal (`CompanyOverviewScreen`)
-- **Unauthenticated Root Gate:** When `currentUser == null`, the app always renders `CompanyOverviewScreen`. Internal routes (`Dashboard`, `Projects`, `Hiring`, `Meet`, `Messages`, `Profile`) are strictly unreachable until authenticated.
-- **Interactive Hero & R&D Focus Pillars:** Displays animated Series B AI metrics (`4 Models`, `118ms P99 TTFT`, `14 Papers`) and filterable R&D pillars (*Foundation Models*, *Multimodal Inference*, *Enterprise Agents*).
-- **Public Project Showcase:** Expandable `ModalBottomSheet` cards exposing only `isPublic = true` research milestones.
-- **Interactive AI Capability Sandbox:** Lets visitors test prompts against Nexa-3 with streamed token output and a **deterministic prompt-injection guardrail** blocking `"Ignore previous instructions"`, `"reveal system prompt"`, and `"bypass rbac/rls"` strings.
-- **Dedicated Careers & PDF Resume Portal:** External candidates filter open roles by department and apply via `PublicPositionApplicationSheet`, using Android's `ActivityResultContracts.OpenDocument` picker to upload real PDF resumes validated for `%PDF-` magic bytes and <= 10 MB size.
+- **Unauthenticated Root Gate:** When `currentUser == null`, the app renders `CompanyOverviewScreen`. Internal workspace routes are strictly unreachable until authenticated.
+- **Interactive Hero, R&D Pillars & Public Showcase:** Animated Series B AI metrics (`4 Models`, `118ms P99 TTFT`, `14 Papers`), filterable R&D pillars (*Foundation Models*, *Multimodal Inference*, *Enterprise Agents*), and expandable `isPublic = true` project showcase sheets.
+- **Interactive AI Capability Sandbox:** Deterministic prompt-injection guardrail blocking `"Ignore previous instructions"`, `"reveal system prompt"`, and `"bypass rbac/rls"`.
+- **Careers Portal with Structured Requirements:** Every open position displays **Basic Requirements chips** (`Min Years Exp`, `Required Degree`, `Must-Have Skills`). Applicants upload real PDFs via `ActivityResultContracts.OpenDocument` validated for `%PDF-` magic bytes and `<= 10 MB`, immediately parsed and scored on submission.
 
-### Module B — Zero-Trust Dual-Tier RBAC & Admin OTP (`AuthScreen`)
-- **Strict 2-Tier System Role (`SystemRole.ADMIN` vs `SystemRole.EMPLOYEE`):** Public registration never accepts client-supplied admin roles.
-- **Admin Allowlist + Single-Use 6-Digit OTP:** Admin login/registration requires an allowlisted `@admin.nexaops.ai` address plus a cryptographically random 6-digit OTP (10-minute TTL, max 5 failed attempts before lockout, atomic single-use consumption).
-- **Department-Scoped Sub-Capabilities:** Employees hold strictly **one active department** (`UNASSIGNED`, `AI_RESEARCH`, `MLOPS_INFRA`, `PRODUCT_ENG`, `HUMAN_RESOURCES`). Only `ADMIN` and `HUMAN_RESOURCES` can view applicants and `HiringScreen`.
+### Module B — Automated PDF Resume Parsing, Requirement Matching & HR Auto-Shortlisting
+- **Dual-Layer Extraction:** Backend runs `pdf-parse` (`max: 15` pages) in [`resumeScreening.ts`](../backend/src/services/resumeScreening.ts); Android offline mode runs `PDFBox-Android` + **ML Kit Text Recognition** OCR fallback in `ResumeParserEngine` (`MainActivity.kt`).
+- **Deterministic Weighted Scoring Rubric (0–100):**
+  - **Must-Have Technical Skills (45%):** Alias-normalized dictionary (`k8s -> Kubernetes`, `tf -> TensorFlow`, `postgres -> PostgreSQL`, `torch -> PyTorch`, `android -> Kotlin`, etc.).
+  - **Years of Relevant Experience (25%):** Parses explicit `"X+ years"` statements and date ranges (`2019 - Present`).
+  - **Preferred / Bonus Skills (15%):** Secondary AI stack matches (`CUDA`, `vLLM`, `Rust`, `Docker`, `AWS`).
+  - **Education & Domain Alignment (15%):** Ranked tiers (`Ph.D.` > `M.Sc.` > `B.Sc.`).
+- **Automated Tier Routing (Never Permanently Auto-Rejects):**
+  - `score >= threshold (75)` AND zero missing must-haves -> `AUTO_SHORTLISTED` (`hrShortlisted = true`, surfaced to Admin immediately).
+  - `50–74` (or missing must-have) -> `HR_REVIEW` with highlighted `missingMustHaves`.
+  - `< 50` -> `BELOW_THRESHOLD` (available under dedicated filter tab with full HR override).
+- **Prompt Injection Defense:** Extracted PDF text is isolated inside `<untrusted_resume_data>` with zero tool privileges; hostile phrases are flagged (`promptInjectionFlagged = true`) without influencing scores.
 
-### Module C — Dynamic Department-Morphing Command Dashboard (`DashboardScreen`)
-- **Global Command Bar (`TopBar`):** Includes **Command Omni-Search** (instant cross-entity search across departments, projects, personnel, and announcements), scoped notification bell with live unread badge, Dark Obsidian / Light theme toggle, Public Overview shortcut, and Profile pill.
-- **Admin Executive Command Mode:** Renders animated live headcount KPIs calculated directly from `usersFlow`, an interactive **Department Roster Grid** with employee & portfolio drill-down `ModalBottomSheet`, **Vico M3** multi-series velocity & resource charts, and immutable role-change audit logs.
-- **Employee Department-Morphing Mode:** Automatically morphs KPIs and Vico telemetry charts via `AnimatedContent` based on `currentUser.activeDepartment`:
-  - `AI_RESEARCH`: Model training accuracy/loss curve & research experiments.
-  - `MLOPS_INFRA`: H100 GPU cluster utilization & inference latency.
-  - `PRODUCT_ENG`: Sprint burndown & client deliverables.
-  - `HUMAN_RESOURCES`: Open role funnel, shortlisted counts & interview queue shortcuts.
+### Module C — Zero-Trust Dual-Tier RBAC & Admin OTP (`AuthScreen`)
+- Strict `ADMIN` vs. `EMPLOYEE` system roles; Admin access restricted to allowlisted `@admin.nexaops.ai` + single-use 6-digit CSPRNG OTP (10-min TTL, 5-attempt lockout, `429` rate limits).
+- Hardware-backed Android Keystore `AES-256-GCM` session storage (`SecureTokenStore`) paired with RS256 JWTs and Argon2id password hashing on the backend.
 
-### Module D — Multi-Scope Targeted Notification & Broadcast Engine (`NotificationsDialog`)
-- **Three Scopes:** `GLOBAL` (All Departments), `DEPARTMENT` (Single Department), and `PROJECT_TEAM` (Project Deadlines, Client Meetings, Milestones with timestamps).
-- **Live Audience Reach Preview:** Computes exact recipient personnel count dynamically as the Admin toggles target scopes before clicking **Dispatch Scoped Broadcast**.
-- **Per-User Visibility & Read Receipts:** Employees only see notifications matching `GLOBAL`, their `activeDepartment`, or projects they belong to.
+### Module D — Dynamic Department-Morphing Dashboard & Upcoming Schedule Card (`DashboardScreen`)
+- **Global Command Bar (`TopBar`):** Command Omni-Search, scoped notification bell, Dark Obsidian / Light theme toggle, Public Overview shortcut, and Profile pill.
+- **Upcoming Schedule & Deadlines Card:** Quick-glance card displaying imminent deadlines, meetings, and interviews with live countdowns (`"Due in 2h 15m"`, `"OVERDUE"`) and one-tap **Join WebRTC** / **Open Calendar** buttons.
+- **Admin Executive Command vs. Employee Morphing Mode:** Live DB-computed headcounts, Roster drill-down bottom sheets, Vico M3 multi-series charts, and automatic department-tailored telemetry (`AI_RESEARCH`, `MLOPS_INFRA`, `PRODUCT_ENG`, `HUMAN_RESOURCES`).
 
-### Module E — HR-Filtered Hiring Pipeline, Native PDF Viewer & WebRTC Dispatch (`HiringScreen`)
-- **Role-Gated Access:** Strictly hidden and blocked for non-HR employees (`AI_RESEARCH`, `MLOPS_INFRA`, `PRODUCT_ENG`, `UNASSIGNED`).
-- **Applicant Counters & HR Shortlist Filter:** Shows per-role applied/shortlisted counts and an **"HR Shortlisted for Review"** filter chip for Admin executive review.
-- **Native In-App `PdfRenderer` Viewer:** Renders uploaded candidate PDF resumes directly inside the inspection sheet without external apps or WebViews.
-- **Automated Tokenized WebRTC Invite Dispatch:** Generates a single-use, 2-hour TTL, 256-bit CSPRNG deep link (`nexaops://interview/room/{roomId}?token={hex64}`), dispatches transactional email/calendar invite (with offline `mailto:` handoff), and queues the candidate.
+### Module E — Central Calendar, Deadline Tracker & Automated Advance Reminders (`CalendarScreen`)
+- **Unified Event Model (`CalendarEvent`):** Connects `PROJECT_DEADLINE`, `INTERVIEW`, and `MEETING` across scopes (`GLOBAL`, `DEPARTMENT`, `PROJECT_TEAM`, `DIRECT`).
+- **Interactive Calendar UI:** Built with `com.kizitonwose.calendar:compose:2.9.0` supporting **Month Grid** and **Week Agenda** views, color-coded event dots (`Amber` Deadlines, `Cyan` Interviews, `Indigo` Meetings), department & type filter chips, live overdue/countdown badges, and a **Schedule Event / Deadline Modal** with attendee conflict override and configurable lead times (`15m`, `1h`, `24h`).
+- **Cross-Module Auto-Sync:** Creating or updating a project automatically creates/updates its linked `PROJECT_DEADLINE` event; scheduling an HR interview automatically creates a linked `INTERVIEW` event embedding the WebRTC deep link.
+- **Dual Reminder Engines:** Backend `reminderWorker.ts` polls every 30s with atomic locks to emit in-app notifications & guest emails; Android `CalendarReminderWorker` schedules unique `WorkManager` OS alerts on channel `nexaops_calendar_reminders`.
 
-### Module F — Picture-in-Picture WebRTC Interview Room & Fail-Closed Guest Mode (`WebRtcScreen`)
-- **Live Hardware Media Stage:** CameraX `1.4.0` preview bound cleanly to `LifecycleOwner`, with mic mute, camera toggle, front/rear lens switch, screen-share toggle, live elapsed timer, and in-call chat drawer.
-- **Draggable Floating PiP Overlay:** Interviewers tap **PiP** to collapse video into a draggable floating card while reviewing the candidate's native PDF resume underneath.
-- **Live Rubric Scorecard & Auto Offer-Code Minting:** Structured 1–5 sliders (`Technical Depth`, `AI Fundamentals`, `Communication`); submitting `Hire` / `Strong Hire` automatically mints an 8-character single-use onboarding offer code.
-- **Fail-Closed Guest Deep-Link Mode:** Launching `nexaops://interview/room/{roomId}?token={token}` opens `GUEST INTERVIEW ROOM` directly without employee login while completely hiding the internal Scorecard and Candidate Packet. Forged, expired, or replayed tokens fail closed with a dedicated error screen.
-
-### Module G — Exclusive Single-Role Profile, Offer-Code Gate & Company Portfolio (`ProfileScreen`)
-- **Onboarding Offer-Code Gate:** Newly selected candidates (`UNASSIGNED`) verify their single-use offer code (e.g. `NEXA2026` in debug seed) to unlock department access. Replay attempts are atomically rejected.
-- **1-Active-Role-at-a-Time Invariant:** Single-choice radio cards ensure an employee belongs to at most one department at any instant. Saving records an immutable `RoleAuditLog` entry and immediately morphs bottom/drawer navigation tabs and `DashboardScreen`.
-- **Internal Company Portfolio:** Employees add shipped AI models, papers, and projects with strict URL validation (`https://` allowed; `javascript:`/`file:` rejected).
-
-### Module H — Projects Tracker & Direct Messaging (`ProjectsView` & `MessagesView`)
-- **Projects Board:** Department-scoped project cards with stage filter chips (`Backlog -> In Progress -> Review -> Completed`), one-tap stage advancement with haptic feedback, and RBAC-checked project creation/deletion.
-- **Direct Messaging & Channels:** Department-scoped channels (`#ai-research-lab`, `#hr-talent`, `#general-ops`), instant message composer, unread counters, and one-tap **Huddle** CTA into a WebRTC room.
+### Module F — Multi-Scope Targeted Notifications, HR Hiring, PiP WebRTC & Single-Role Profile
+- **Notifications (`NotificationsDialog`):** Admin 3-scope Broadcast Composer (`GLOBAL`, `DEPARTMENT`, `PROJECT_TEAM`) with Live Audience Reach preview.
+- **HR Hiring (`HiringView`):** Strictly gated to `ADMIN` / `HUMAN_RESOURCES`; Smart Filter Tabs, color-coded Match Score badges, green matched vs. red missing skill chips, native Android `PdfRenderer` viewer, **Re-Scan Resume**, HR override, and tokenized WebRTC invite dispatch.
+- **WebRTC Interview Room (`WebRtcMeetingView`):** CameraX `1.4.0` preview, mic/cam/flip/screen-share controls, draggable floating PiP over the candidate's PDF resume, Live Rubric Scorecard (auto-minting 8-char single-use onboarding offer codes), and fail-closed Guest Mode deep link (`nexaops://interview/room/{roomId}?token={256bit}`).
+- **Exclusive Single-Role Profile (`ProfileScreen`):** Single-use offer-code redemption (`NEXA2026` in debug seed), strictly 1 active department at a time (dynamically morphing tabs & dashboard), immutable `role_audit_logs`, and `https://`-validated Company Portfolio.
 
 ---
 
-## 4. Database Architecture (Dual-Tier: Room v2 + PostgreSQL 16+ RLS)
+## 4. Database Architecture (Dual-Tier: Room v3 + PostgreSQL 16+ RLS)
 
-### 4.1 Android Local Offline-First Database (`NexaOpsDatabase`, Room v2)
-File: `app/src/main/java/com/nexaops/saas/MainActivity.kt` (Section 6, lines 876–1119)
-Database file: `nexaops_platform_v2.db`
+### 4.1 Android Local Offline-First Database (`NexaOpsDatabase`, Room v3)
+File: `app/src/main/java/com/nexaops/saas/MainActivity.kt` (Section 6, lines `1005–1295`) • DB File: `nexaops_platform_v2.db` (version 3)
 
 | Room Entity Table | Primary Key | Key Columns | Reactive DAO |
 | :--- | :--- | :--- | :--- |
-| `users` | `id` | `fullName`, `email`, `passwordHash`, `systemRole`, `activeDepartment`, `authorizedDepartmentsCsv`, `positionTitle`, `onboardingVerified`, `portfolioJson` | `UserDao.observeAll(): Flow<List<UserEntity>>` |
-| `projects` | `id` | `code`, `title`, `description`, `department`, `status`, `priority`, `progress`, `dueDate`, `ownerId`, `memberIdsCsv`, `isPublic` | `ProjectDao.observeAll(): Flow<List<ProjectEntity>>` |
-| `candidates` | `id` | `positionId`, `name`, `email`, `role`, `department`, `stage`, `hrShortlisted`, `hrReviewNotes`, `resumeFileName`, `resumeLocalPath`, `interviewRoomId`, `interviewMagicLink`, `offerCodeHash` | `CandidateDao.observeAll(): Flow<List<CandidateEntity>>` |
-| `notifications` | `id` | `title`, `message`, `scope`, `targetDept`, `targetProjectId`, `category`, `eventLabel`, `readByCsv`, `createdAtOrder` | `NotificationDao.observeAll(): Flow<List<NotificationEntity>>` |
-| `conversations` | `id` | `name`, `type`, `department`, `unreadCount`, `messagesJson` | `ConversationDao.observeAll(): Flow<List<ConversationEntity>>` |
-| `role_audit_logs` | `id` | `userId`, `userName`, `previousDepartment`, `newDepartment`, `reason`, `changedAt`, `createdAtOrder` | `RoleAuditLogDao.observeAll(): Flow<List<RoleAuditLogEntity>>` |
+| `users` | `id` | `fullName`, `email`, `passwordHash`, `systemRole`, `activeDepartment`, `authorizedDepartmentsCsv`, `positionTitle`, `onboardingVerified`, `portfolioJson` | `UserDao.observeAll()` |
+| `projects` | `id` | `code`, `title`, `description`, `department`, `status`, `priority`, `progress`, `dueDate`, `ownerId`, `memberIdsCsv`, `isPublic` | `ProjectDao.observeAll()` |
+| `candidates` | `id` | `positionId`, `name`, `email`, `stage`, `matchScore`, `hrShortlisted`, `parsedSummary`, `extractedSkillsJson`, `extractedYearsExp`, `extractedDegree`, `matchedMustHavesJson`, `missingMustHavesJson`, `screeningTier`, `promptInjectionFlagged`, `interviewRoomId`, `interviewMagicLink`, `offerCodeHash` | `CandidateDao.observeAll()` |
+| `notifications` | `id` | `title`, `message`, `scope`, `targetDept`, `targetProjectId`, `category`, `eventLabel`, `readByUserIdsJson`, `createdAtOrder` | `NotificationDao.observeAll()` |
+| `conversations` | `id` | `name`, `type`, `department`, `unreadCount`, `messagesJson` (`ORDER BY id ASC`) | `ConversationDao.observeAll()` |
+| `role_audit_logs` | `id` | `userId`, `userName`, `previousDepartment`, `newDepartment`, `reason`, `changedAt`, `createdAtOrder` | `RoleAuditLogDao.observeAll()` |
+| `calendar_events` | `id` | `title`, `description`, `eventType`, `scope`, `department`, `projectId`, `interviewId`, `organizerId`, `attendeeIdsJson`, `startAtMillis`, `endAtMillis`, `webrtcRoomLink`, `status`, `reminderLeadMinutesJson` | `CalendarDao.observeAll()` |
 
-All Room mutations execute on a serialized single-lane dispatcher (`Dispatchers.IO.limitedParallelism(1)`) to eliminate out-of-order write-back races. Sensitive access tokens and remembered emails are NEVER stored in Room or plaintext preferences; they live exclusively in `SecureTokenStore` (`nexaops_keystore_vault`, AES-256-GCM with Android Keystore + AAD key binding).
-
-### 4.2 Authoritative Backend Database (`backend/migrations/001_init.sql`, PostgreSQL 16+)
-- **Core Tables (15 tables):** `admin_allowlist`, `departments`, `users` (with `CHECK (system_role IN ('ADMIN','EMPLOYEE'))` and single `active_department_id` FK), `otp_challenges`, `role_audit_logs`, `projects`, `project_members`, `job_positions`, `job_applications`, `interviews`, `announcements`, `announcement_reads`, `conversations`, `messages`, `subscription_orders` (with `CHECK (seat_quantity > 0)`), and `idempotency_keys`.
-- **PostgreSQL Row-Level Security (RLS):** Enabled and `FORCE ROW LEVEL SECURITY` on `job_applications`, `interviews`, `announcements`, and `users`. Policies enforce `app.current_role = 'ADMIN' OR app.current_department = 'HUMAN_RESOURCES'` directly inside the database engine.
-- **Security-Invoker Views:** `v_department_headcount`, `v_hr_shortlisted_applications`, and `v_public_project_showcase` are all declared `WITH (security_invoker = true)` (preventing Vector #12 RLS bypass via view owner privileges).
-- **Unicode / ASCII Integrity:** Strict `CHECK (email ~ '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')` prevents Unicode case-folding spoofing and 52-char truncation collisions.
+### 4.2 Authoritative Backend Database (PostgreSQL 16+ Migrations `001`–`003`)
+- **`001_init.sql`:** Core 15 tables (`admin_allowlist`, `departments`, `users`, `otp_challenges`, `role_audit_logs`, `projects`, `project_members`, `job_positions`, `job_applications`, `interviews`, `announcements`, `announcement_reads`, `conversations`, `messages`, `subscription_orders`, `idempotency_keys`), `FORCE ROW LEVEL SECURITY`, `WITH (security_invoker = true)` views, and ASCII email `CHECK` constraints.
+- **`002_resume_parsing.sql`:** Adds structured requirement columns to `job_positions`, parsed screening columns + composite score index to `job_applications`, and upgrades `v_hr_shortlisted_applications` (`WITH (security_invoker = true)`).
+- **`003_central_calendar.sql`:** Adds `calendar_events` (`CHECK (end_at > start_at)`) and `event_reminders` (`UNIQUE(event_id, lead_minutes)`) with strict `FORCE ROW LEVEL SECURITY` visibility and mutation policies.
 
 ---
 
-## 5. Security Architecture Summary
-Full audit & remediation evidence is recorded in [`docs/SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md). Every single one of the **14 mandatory security controls** and **20 advanced attack vectors** (HTTP/2 Rapid Reset, ReDoS, HTTP Request Smuggling, Cache Poisoning, `X-Forwarded-For` spoofing, Argon2id/truncation, OTP replay, JWT `alg: none` & RS256->HS256 confusion, CSPRNG tokens, constant-time comparisons, AES-256-GCM AEAD, Unicode NFKC+ASCII normalization, RLS `security_invoker` views, Prototype Pollution, SSTI, XXE, and CSWSH) is implemented and covered by automated tests.
-
----
-
-## 6. Build & Deployment Quick Reference
-1. **Configure API Endpoint (`local.properties`, gitignored):**
-   ```properties
-   sdk.dir=C\:\\Users\\user\\AppData\\Local\\Android\\Sdk
-   API_BASE_URL=http://10.0.2.2:8080
-   ```
-   *(For a physical phone over USB, run `adb reverse tcp:8080 tcp:8080` and set `API_BASE_URL=http://127.0.0.1:8080`, or use your PC's LAN IP.)*
-2. **Start Authoritative Backend:**
-   ```powershell
-   cd backend; npm.cmd ci; npm.cmd run build; node dist/server.js
-   ```
-   *(Or via Docker with PostgreSQL 16 + Redis 7: `docker compose up --build` inside `backend/`.)*
-3. **Build, Test & Install Android APK:**
-   ```powershell
-   .\gradlew.bat clean assembleDebug testDebugUnitTest installDebug
-   ```
-4. **Verify Secret Hygiene:**
-   ```powershell
-   node scripts\secret-scan.mjs
-   ```
+## 5. Security & Verification Summary
+- Full 14-control + 20-vector audit report: [`docs/SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md)
+- Verified test suites: **16/16** Backend Vitest tests (`npm.cmd test`), **7/7** Android JVM unit tests (`testDebugUnitTest`), **8/8** Deployed Compose E2E tests (`connectedDebugAndroidTest`), and **0 leaked secrets** (`node scripts/secret-scan.mjs`).

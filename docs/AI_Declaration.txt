@@ -5,7 +5,7 @@
 Name: Sayed Kafi
 Student ID: 23101135
 Assignment: CSE 489 Project — NexaOps AI Startup SaaS Platform
-Date: 2026-12-09
+Date: 2026-12-17
 
 ------------------------------------------------------------
 1. AI TOOLS USED (check all that apply)
@@ -37,20 +37,24 @@ Briefly describe what you used AI for and how:
 AI (Google Gemini / Antigravity) was used as an engineering pair-programmer
 to design and implement the full-stack NexaOps AI Startup SaaS Platform:
 1. Architected the Kotlin + Jetpack Compose Android client consolidated
-   into a single modularized source file (MainActivity.kt) with Room v2
+   into a single modularized source file (MainActivity.kt) with Room v3
    offline persistence, Android Keystore AES-256-GCM token storage,
    CameraX live video preview, native PdfRenderer resume viewing, Vico
-   Material 3 charts, and adaptive Material 3 NavigationSuiteScaffold.
+   Material 3 charts, PDFBox + ML Kit offline resume screening, Kizitonwose
+   Central Calendar, WorkManager OS reminder notifications, and adaptive
+   Material 3 NavigationSuiteScaffold.
 2. Implemented the authoritative TypeScript/Express backend API with
    PostgreSQL 16+ Row-Level Security (RLS), security_invoker views,
    RS256 JWTs, Argon2id password hashing, AES-256-GCM encryption,
-   CSWSH-hardened WebSocket WebRTC signaling, and NGINX HTTP/2 edge config.
+   pdf-parse automated resume screening, central calendar routes + 30s
+   advance reminder worker, CSWSH-hardened WebSocket WebRTC signaling,
+   and NGINX HTTP/2 edge config.
 3. Audited and remediated 20+ security vulnerability vectors (IDOR, mass
    assignment, OTP replay, JWT algorithm confusion, XXE, SSTI, ReDoS,
-   Prototype Pollution, and Unicode case-folding).
-4. Generated automated unit tests, backend security tests, instrumented
-   Jetpack Compose E2E tests, Figma-style wireframes, and study/testing
-   documentation, all verified against the live backend and Android emulator.
+   Prototype Pollution, Prompt Injection, and Unicode case-folding).
+4. Generated automated unit tests, backend security/feature tests (16/16),
+   Android JVM unit tests (7/7), instrumented Jetpack Compose E2E tests
+   (8/8), Figma-style wireframes, and study/testing/walkthrough guides.
 
 ------------------------------------------------------------
 4. AI-ASSISTED SECTIONS
@@ -58,17 +62,20 @@ to design and implement the full-stack NexaOps AI Startup SaaS Platform:
 List specific files/sections where AI helped significantly:
 
 File: app/src/main/java/com/nexaops/saas/MainActivity.kt
-  Section: Sections 1-23 (Theme, Models, Keystore, Room DAOs, Repository,
-           Charts, CameraX, PdfRenderer, Screens, Navigation & Previews)
-File: backend/src/app.ts, backend/src/security/*, backend/src/store/*
+  Section: Sections 1-23 (Theme, Models, Keystore, Room v3 DAOs,
+           ResumeParserEngine, WorkManager ReminderScheduler, Repository,
+           Charts, CameraX, PdfRenderer, CalendarScreen, Screens & Previews)
+File: backend/src/app.ts, routes/calendar.ts, services/resumeScreening.ts,
+      workers/reminderWorker.ts, security/*, store/*
   Section: Express REST API, RBAC/IDOR middleware, RS256/Argon2id/AES-GCM
-           cryptography, WebSocket signaling, and transactional data store
-File: backend/migrations/001_init.sql & backend/edge/nginx.conf
+           cryptography, PDF resume screening, Central Calendar & reminders
+File: backend/migrations/001_init.sql, 002_resume_parsing.sql,
+      003_central_calendar.sql & backend/edge/nginx.conf
   Section: PostgreSQL 16+ DDL, RLS policies, security_invoker views, and
            HTTP/2 Rapid Reset reverse-proxy hardening
-File: app/src/androidTest/java/com/nexaops/saas/NexaOpsDeployedE2ETest.kt
-  Section: 8-workflow deployed Compose instrumented E2E verification suite
-File: docs/* (guides, study guide, wireframes, security report, report)
+File: app/src/androidTest/.../NexaOpsDeployedE2ETest.kt & backend/tests/*
+  Section: Deployed Compose E2E tests, JVM unit tests & Vitest suites
+File: docs/* (guides, study guide, walkthrough, wireframes, report)
   Section: Technical documentation, testing guide, study guide, wireframes,
            and BRAC University CSE 489 project report
 
@@ -82,7 +89,7 @@ I declare that:
 - I take full responsibility for my submission
 
 Signature: Sayed Kafi
-Date: 2026-12-09
+Date: 2026-12-17
 
 ============================================================
 Save as: docs/AI_Declaration.txt
