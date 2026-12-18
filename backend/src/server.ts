@@ -3,7 +3,7 @@ import { createNexaOpsApp } from "./app";
 import { attachSignalingServer } from "./realtime/signalingServer";
 import { startReminderWorker } from "./workers/reminderWorker";
 
-const { app, config, store, rateLimiter, emailService, pgClient } = createNexaOpsApp();
+const { app, config, store, rateLimiter, emailService, pgClient, setOnRoomRevoked } = createNexaOpsApp();
 
 const server = http.createServer(app);
 // Vector #1 & Slow-Loris mitigation: strict HTTP parser & keepalive bounds
@@ -13,6 +13,7 @@ server.keepAliveTimeout = 15_000;
 server.maxHeadersCount = 64;
 
 const signaling = attachSignalingServer({ server, config, store, rateLimiter });
+setOnRoomRevoked((roomId) => signaling.evictGuest(roomId));
 const reminderWorker = startReminderWorker(store, emailService, 30_000);
 
 server.listen(config.port, () => {

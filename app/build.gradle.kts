@@ -117,6 +117,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
+    implementation(libs.stream.webrtc.android)
 
     // Offline PDF Resume Parsing (PDFBox + ML Kit OCR), Central Calendar & WorkManager Reminders
     implementation(libs.pdfbox.android)

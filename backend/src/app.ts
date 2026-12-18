@@ -71,6 +71,7 @@ export interface NexaOpsAppContext {
   emailService: EmailService;
   resumeStorage: IsolatedResumeStorage;
   pgClient: PostgresRlsClient;
+  setOnRoomRevoked: (cb: (roomId: string) => void) => void;
 }
 
 const ALLOWED_ORDER_TRANSITIONS: Record<BillingOrder["status"], BillingOrder["status"][]> = {
@@ -87,6 +88,7 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
   const emailService = new EmailService(config);
   const resumeStorage = new IsolatedResumeStorage(config.resumeStorageDir);
   const pgClient = new PostgresRlsClient(config.databaseUrl);
+  let onRoomRevoked: ((roomId: string) => void) | null = null;
   const { requireAuth, requireOnboarded, requireAdmin, requireHrOrAdmin } = createAuthMiddleware(
     config,
     store
@@ -1469,6 +1471,7 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
             appItem.offerCodeExpiresAt = null;
             appItem.offerCodeTargetDepartment = null;
             interview.revokedAt = Date.now();
+            onRoomRevoked?.(interview.roomId);
           }
         }
 
@@ -1978,5 +1981,16 @@ export function createNexaOpsApp(overrides: Partial<AppConfig> = {}): NexaOpsApp
     res.status(500).json({ error: "INTERNAL_ERROR", message: "An unexpected server error occurred." });
   });
 
-  return { app, config, store, rateLimiter, emailService, resumeStorage, pgClient };
+  return {
+    app,
+    config,
+    store,
+    rateLimiter,
+    emailService,
+    resumeStorage,
+    pgClient,
+    setOnRoomRevoked: (cb) => {
+      onRoomRevoked = cb;
+    },
+  };
 }

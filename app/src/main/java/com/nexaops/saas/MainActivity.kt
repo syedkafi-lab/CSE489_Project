@@ -1309,24 +1309,114 @@ class NexaOpsApiClient(
         .writeTimeout(5, TimeUnit.SECONDS)
         .build()
 
+    private val probeClient = OkHttpClient.Builder()
+        .connectTimeout(800, TimeUnit.MILLISECONDS)
+        .readTimeout(800, TimeUnit.MILLISECONDS)
+        .build()
+
+    @Volatile
+    private var cachedBaseUrl: String? = null
+
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
+    /**
+     * Resolves the active backend URL. In debug builds, probes `127.0.0.1:8080` first so both
+     * physical USB devices and emulators configured with `adb reverse tcp:8080 tcp:8080` work
+     * automatically alongside `10.0.2.2:8080`.
+     */
+    suspend fun resolveBaseUrl(forceRefresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            cachedBaseUrl?.let { return@withContext it }
+        }
+        val candidates = buildList {
+            if (BuildConfig.DEBUG) {
+                add("http://127.0.0.1:8080")
+            }
+            add(baseUrl.trimEnd('/'))
+        }.distinct()
+
+        for (candidate in candidates) {
+            val ok = runCatching {
+                val req = Request.Builder().url("$candidate/api/health").get().build()
+                probeClient.newCall(req).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+            if (ok) {
+                cachedBaseUrl = candidate
+                return@withContext candidate
+            }
+        }
+        baseUrl.trimEnd('/')
+    }
+
     suspend fun checkHealth(): Boolean = withContext(Dispatchers.IO) {
+        val url = resolveBaseUrl()
         runCatching {
-            val req = Request.Builder().url("$baseUrl/api/health").get().build()
-            client.newCall(req).execute().use { it.isSuccessful }
+            val req = Request.Builder().url("$url/api/health").get().build()
+            probeClient.newCall(req).execute().use { it.isSuccessful }
         }.getOrDefault(false)
     }
 
+    suspend fun loginRemote(email: String, password: String, otpCode: String? = null): String? =
+        withContext(Dispatchers.IO) {
+            val url = resolveBaseUrl()
+            runCatching {
+                val payload = JSONObject()
+                    .put("email", email.trim())
+                    .put("password", password)
+                    .apply { if (!otpCode.isNullOrBlank()) put("otpCode", otpCode.trim()) }
+                    .toString()
+                val req = Request.Builder()
+                    .url("$url/api/auth/login")
+                    .post(payload.toRequestBody(jsonMedia))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@runCatching null
+                    val body = JSONObject(res.body?.string().orEmpty())
+                    body.optString("accessToken").ifBlank { null }
+                }
+            }.getOrNull()
+        }
+
+    suspend fun verifyGuestRoomRemote(roomId: String, token: String): Result<GuestInterviewSession> =
+        withContext(Dispatchers.IO) {
+            val url = resolveBaseUrl()
+            runCatching {
+                val encoded = java.net.URLEncoder.encode(token.trim(), "UTF-8")
+                val req = Request.Builder()
+                    .url("$url/api/interviews/guest/$roomId?token=$encoded")
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val raw = res.body?.string().orEmpty()
+                    val body = runCatching { JSONObject(raw) }.getOrNull()
+                    if (!res.isSuccessful || body == null) {
+                        val msg = body?.optString("message").orEmpty()
+                            .ifBlank { "Interview room link is invalid or expired (HTTP ${res.code})." }
+                        throw SecurityException(msg)
+                    }
+                    GuestInterviewSession(
+                        roomId = body.optString("roomId", roomId),
+                        tokenHash = PasswordHasher.sha256(token.trim()),
+                        candidateName = body.optString("candidateName", "Guest Candidate"),
+                        positionTitle = body.optString("positionTitle", "NexaOps Interview"),
+                        scheduledLabel = body.optString("scheduledAt", "Live Session"),
+                        validUntilMs = System.currentTimeMillis() + 2 * 60 * 60_000L,
+                        consumed = true
+                    )
+                }
+            }
+        }
+
     suspend fun queryAiSandbox(prompt: String, pillar: String): AiSandboxResponse? =
         withContext(Dispatchers.IO) {
+            val url = resolveBaseUrl()
             runCatching {
                 val payload = JSONObject()
                     .put("prompt", prompt)
                     .put("pillar", pillar)
                     .toString()
                 val req = Request.Builder()
-                    .url("$baseUrl/api/ai/sandbox")
+                    .url("$url/api/ai/sandbox")
                     .post(payload.toRequestBody(jsonMedia))
                     .build()
                 client.newCall(req).execute().use { res ->
@@ -1345,13 +1435,14 @@ class NexaOpsApiClient(
 
     suspend fun requestAdminOtpRemote(email: String, purpose: String): Boolean =
         withContext(Dispatchers.IO) {
+            val url = resolveBaseUrl()
             runCatching {
                 val payload = JSONObject()
                     .put("email", email)
                     .put("purpose", purpose)
                     .toString()
                 val req = Request.Builder()
-                    .url("$baseUrl/api/auth/admin/request-otp")
+                    .url("$url/api/auth/admin/request-otp")
                     .post(payload.toRequestBody(jsonMedia))
                     .build()
                 client.newCall(req).execute().use { it.isSuccessful }
@@ -1366,13 +1457,14 @@ class NexaOpsApiClient(
         idempotencyKey: String
     ): Pair<String, String>? = withContext(Dispatchers.IO) {
         if (bearerToken.isNullOrBlank()) return@withContext null
+        val url = resolveBaseUrl()
         runCatching {
             val payload = JSONObject()
                 .put("scheduledAtIso", scheduledAtIso)
                 .put("notes", notes)
                 .toString()
             val req = Request.Builder()
-                .url("$baseUrl/api/hr/applications/$applicationId/schedule-interview")
+                .url("$url/api/hr/applications/$applicationId/schedule-interview")
                 .header("Authorization", "Bearer $bearerToken")
                 .header("Idempotency-Key", idempotencyKey)
                 .post(payload.toRequestBody(jsonMedia))
@@ -1911,11 +2003,13 @@ object ReminderScheduler {
 @OptIn(ExperimentalCoroutinesApi::class)
 class NexaOpsRepository(
     context: Context? = null,
-    private val apiClient: NexaOpsApiClient? = if (context != null) NexaOpsApiClient() else null
+    val apiClient: NexaOpsApiClient? = if (context != null) NexaOpsApiClient() else null
 ) {
     private val appContext: Context? = context?.applicationContext
     private val db: NexaOpsDatabase? = appContext?.let { NexaOpsDatabase.getInstance(it) }
     private val tokenStore = SecureTokenStore(appContext)
+    private val _remoteAccessToken = MutableStateFlow(tokenStore.getDecrypted(SecureTokenStore.KEY_ACCESS_TOKEN))
+    val remoteAccessTokenFlow: StateFlow<String?> = _remoteAccessToken.asStateFlow()
     // [A-08]: Serialized single-lane IO dispatcher prevents unordered Room write-back races.
     private val writeDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + writeDispatcher)
@@ -2227,6 +2321,17 @@ class NexaOpsRepository(
             tokenStore.putEncrypted(SecureTokenStore.KEY_REMEMBERED_EMAIL, user.email)
         } else {
             tokenStore.clearSession()
+            _remoteAccessToken.value = null
+        }
+        // Best-effort sync of authoritative RS256 access token for live WebSocket signaling
+        apiClient?.let { remote ->
+            scope.launch(Dispatchers.IO) {
+                val jwt = remote.loginRemote(user.email, password, otpCode)
+                if (jwt != null) {
+                    tokenStore.putEncrypted(SecureTokenStore.KEY_ACCESS_TOKEN, jwt)
+                    _remoteAccessToken.value = jwt
+                }
+            }
         }
         return Result.success(user)
     }
@@ -2241,6 +2346,7 @@ class NexaOpsRepository(
 
     fun logout() {
         tokenStore.clearSession()
+        _remoteAccessToken.value = null
     }
 
     // ------------------------------------------------------------------------
@@ -2833,6 +2939,13 @@ class NexaOpsRepository(
         val consumedSession = session.copy(consumed = true)
         guestMagicTokens[roomId] = consumedSession
         return Result.success(consumedSession)
+    }
+
+    /** Cross-device authoritative backend redemption for JWT WebRTC guest magic links. */
+    suspend fun resolveGuestDeepLinkRemote(roomId: String, rawToken: String): Result<GuestInterviewSession> {
+        val remote = apiClient
+            ?: return Result.failure(SecurityException("Backend client unavailable for guest link verification."))
+        return remote.verifyGuestRoomRemote(roomId, rawToken)
     }
 
     /**
@@ -7616,12 +7729,16 @@ fun WebRtcMeetingView(
     isGuestMode: Boolean = false,
     allowCandidateReview: Boolean = !isGuestMode && (currentUser?.canViewHiring == true),
     roomCode: String = activeCandidate.interviewRoomId ?: "room-live-01",
+    signalingToken: String? = null,
+    apiClient: NexaOpsApiClient? = null,
+    onChangeRoomCode: ((String) -> Unit)? = null,
     onEndCall: () -> Unit,
     onScorecardSubmit: (Scorecard) -> Unit
 ) {
     val palette = LocalNexaPalette.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     var hasCameraPerm by remember {
         mutableStateOf(
@@ -7649,6 +7766,8 @@ fun WebRtcMeetingView(
     var useFrontCamera by remember { mutableStateOf(true) }
     var isPipMinimized by remember { mutableStateOf(false) }
     var activeDrawer by remember { mutableStateOf("NONE") } // "NONE", "SCORECARD", "CHAT"
+    var showRoomPicker by remember { mutableStateOf(false) }
+    var roomCodeDraft by remember(roomCode) { mutableStateOf(roomCode) }
 
     // Draggable PiP offset
     var pipOffsetX by remember { mutableFloatStateOf(24f) }
@@ -7662,16 +7781,67 @@ fun WebRtcMeetingView(
             elapsedSeconds++
         }
     }
-    val formattedTimer = String.format("%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+    val formattedTimer = String.format(java.util.Locale.US, "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
 
-    // In-call chat state
+    // In-call chat state (backed by live WebSocket signaling when connected)
     val inCallMessages = remember(roomCode) {
         mutableStateListOf(
-            "System: Encrypted DTLS-SRTP media channel active ($roomCode).",
-            "${activeCandidate.name}: Ready for the technical architecture walkthrough!"
+            "System: Encrypted DTLS-SRTP media channel initialized ($roomCode)."
         )
     }
     var chatDraft by remember { mutableStateOf("") }
+
+    // Real two-peer WebRTC + WebSocket signaling engine when token & backend client are available
+    val useWebRtcEngine = !signalingToken.isNullOrBlank() && apiClient != null
+    val callEngine = remember(roomCode, signalingToken, hasCameraPerm, hasMicPerm) {
+        if (useWebRtcEngine) {
+            WebRtcCallEngine(
+                context = context,
+                onIncomingChat = { sender, msg ->
+                    mainHandler.post { inCallMessages.add("$sender: $msg") }
+                },
+                onSystemEvent = { msg ->
+                    mainHandler.post { inCallMessages.add("System: $msg") }
+                },
+                onEvicted = { reason ->
+                    mainHandler.post {
+                        Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                        onEndCall()
+                    }
+                }
+            )
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(callEngine, roomCode, signalingToken, hasCameraPerm, hasMicPerm) {
+        val engine = callEngine ?: return@LaunchedEffect
+        val token = signalingToken ?: return@LaunchedEffect
+        val client = apiClient ?: return@LaunchedEffect
+        val resolvedBase = client.resolveBaseUrl()
+        engine.connect(
+            httpBaseUrl = resolvedBase,
+            roomId = roomCode,
+            token = token,
+            hasCameraPerm = hasCameraPerm,
+            hasMicPerm = hasMicPerm,
+            useFrontCamera = useFrontCamera,
+            videoEnabled = isVideoOn,
+            micEnabled = isMicOn
+        )
+    }
+
+    DisposableEffect(callEngine) {
+        onDispose {
+            callEngine?.release()
+        }
+    }
+
+    val callState by (callEngine?.state ?: remember { MutableStateFlow(LiveCallState(connectionState = CallConnectionState.OFFLINE_LOCAL, statusDetail = "Local Preview Stage")) }).collectAsStateWithLifecycle()
+    val localVideoTrack by (callEngine?.localVideoTrack ?: remember { MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    val remoteVideoTrack by (callEngine?.remoteVideoTrack ?: remember { MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    val eglContext by (callEngine?.eglContextFlow ?: remember { MutableStateFlow(null) }).collectAsStateWithLifecycle()
 
     // Scorecard rubric state (Interviewer only; hidden in Guest Mode)
     var techScore by remember { mutableFloatStateOf(5f) }
@@ -7710,7 +7880,16 @@ fun WebRtcMeetingView(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(NexaEmerald)
+                                    .background(
+                                        when (callState.connectionState) {
+                                            CallConnectionState.CONNECTED -> NexaEmerald
+                                            CallConnectionState.WAITING_FOR_PEER,
+                                            CallConnectionState.NEGOTIATING,
+                                            CallConnectionState.CONNECTING -> NexaAmber
+                                            CallConnectionState.ERROR -> NexaRose
+                                            else -> ElectricCyan
+                                        }
+                                    )
                             )
                             Text(
                                 text = if (isGuestMode) "GUEST INTERVIEW ROOM" else "WEBRTC MEDIA STAGE",
@@ -7718,18 +7897,44 @@ fun WebRtcMeetingView(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
+                            if (useWebRtcEngine && callState.connectionState != CallConnectionState.OFFLINE_LOCAL) {
+                                Surface(shape = RoundedCornerShape(6.dp), color = palette.surfaceElevated) {
+                                    Text(
+                                        text = "${callState.participantCount} online",
+                                        style = TabularNumberStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                        color = if (callState.participantCount >= 2) NexaEmerald else NexaAmber,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
-                            text = "${activeCandidate.name} • ${activeCandidate.role}",
+                            text = "${callState.remotePeerName ?: activeCandidate.name} • ${activeCandidate.role}",
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
+                        val rttLabel = callState.rttMs?.let { "${it}ms RTT" } ?: if (useWebRtcEngine) "ICE: ${callState.iceState}" else "Local Preview"
                         Text(
-                            text = "Room $roomCode • 28ms RTT • DTLS Encrypted",
+                            text = "Room $roomCode • $rttLabel • ${callState.statusDetail}",
                             style = TabularNumberStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
-                            color = palette.textMuted
+                            color = palette.textMuted,
+                            maxLines = 1
                         )
+                        if (!isGuestMode && onChangeRoomCode != null) {
+                            Text(
+                                text = "Switch Room ID",
+                                color = ElectricCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .clickable {
+                                        roomCodeDraft = roomCode
+                                        showRoomPicker = true
+                                    }
+                            )
+                        }
                     }
                     Surface(shape = RoundedCornerShape(8.dp), color = palette.surfaceElevated) {
                         Text(
@@ -7742,6 +7947,36 @@ fun WebRtcMeetingView(
                 }
             }
 
+            if (showRoomPicker && onChangeRoomCode != null) {
+                AlertDialog(
+                    onDismissRequest = { showRoomPicker = false },
+                    title = { Text("Join Interview Room", fontWeight = FontWeight.Bold) },
+                    text = {
+                        OutlinedTextField(
+                            value = roomCodeDraft,
+                            onValueChange = { roomCodeDraft = it },
+                            label = { Text("Room ID (e.g. room-live-01)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            val clean = roomCodeDraft.trim()
+                            if (clean.matches(SAFE_ROOM_ID_REGEX)) {
+                                onChangeRoomCode(clean)
+                                showRoomPicker = false
+                            } else {
+                                Toast.makeText(context, "Enter a valid room ID (4-64 chars, letters/digits/-/_).", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("Join") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showRoomPicker = false }) { Text("Cancel") }
+                    }
+                )
+            }
+
             // Main Video Stage (when not minimized to floating PiP)
             if (!isPipMinimized) {
                 VideoStageSurface(
@@ -7751,6 +7986,11 @@ fun WebRtcMeetingView(
                     isVideoOn = isVideoOn,
                     isScreenSharing = isScreenSharing,
                     useFrontCamera = useFrontCamera,
+                    useWebRtcEngine = useWebRtcEngine && callState.connectionState != CallConnectionState.OFFLINE_LOCAL,
+                    callState = callState,
+                    localVideoTrack = localVideoTrack,
+                    remoteVideoTrack = remoteVideoTrack,
+                    eglContext = eglContext,
                     onRequestHardware = {
                         permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                     },
@@ -7758,7 +7998,7 @@ fun WebRtcMeetingView(
                     onTogglePip = { if (allowCandidateReview) isPipMinimized = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(290.dp)
+                        .height(310.dp)
                 )
             } else {
                 // When minimized to PiP, interviewer sees the candidate's native PDF resume & notes underneath!
@@ -7817,6 +8057,7 @@ fun WebRtcMeetingView(
                                 permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                             } else {
                                 isMicOn = !isMicOn
+                                callEngine?.setMicEnabled(isMicOn)
                             }
                         }
                     )
@@ -7829,6 +8070,7 @@ fun WebRtcMeetingView(
                                 permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                             } else {
                                 isVideoOn = !isVideoOn
+                                callEngine?.setVideoEnabled(isVideoOn)
                             }
                         }
                     )
@@ -7836,7 +8078,10 @@ fun WebRtcMeetingView(
                         icon = Icons.Filled.Cameraswitch,
                         label = "Flip",
                         active = true,
-                        onClick = { useFrontCamera = !useFrontCamera }
+                        onClick = {
+                            useFrontCamera = !useFrontCamera
+                            callEngine?.switchCamera()
+                        }
                     )
                     MediaControlCircle(
                         icon = Icons.AutoMirrored.Filled.ScreenShare,
@@ -7985,9 +8230,11 @@ fun WebRtcMeetingView(
                             )
                             IconButton(
                                 onClick = {
-                                    if (chatDraft.isNotBlank()) {
+                                    val text = chatDraft.trim()
+                                    if (text.isNotEmpty()) {
                                         val sender = currentUser?.fullName ?: activeCandidate.name
-                                        inCallMessages.add("$sender: ${chatDraft.trim()}")
+                                        callEngine?.sendChat(text)
+                                        inCallMessages.add("$sender: $text")
                                         chatDraft = ""
                                     }
                                 }
@@ -8021,7 +8268,15 @@ fun WebRtcMeetingView(
                 shadowElevation = 8.dp
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (hasCameraPerm && isVideoOn) {
+                    if (localVideoTrack != null && eglContext != null && isVideoOn) {
+                        WebRtcVideoSurface(
+                            videoTrack = localVideoTrack,
+                            eglContext = eglContext,
+                            mirror = useFrontCamera,
+                            isOverlay = true,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (hasCameraPerm && isVideoOn && (!useWebRtcEngine || callState.connectionState == CallConnectionState.OFFLINE_LOCAL)) {
                         CameraXPreview(
                             lensFacing = if (useFrontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK,
                             modifier = Modifier.fillMaxSize()
@@ -8065,11 +8320,17 @@ private fun VideoStageSurface(
     isVideoOn: Boolean,
     isScreenSharing: Boolean,
     useFrontCamera: Boolean,
+    useWebRtcEngine: Boolean = false,
+    callState: LiveCallState = LiveCallState(),
+    localVideoTrack: org.webrtc.VideoTrack? = null,
+    remoteVideoTrack: org.webrtc.VideoTrack? = null,
+    eglContext: org.webrtc.EglBase.Context? = null,
     onRequestHardware: () -> Unit,
     showPipButton: Boolean,
     onTogglePip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val displayRemoteName = callState.remotePeerName ?: activeCandidate.name
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
@@ -8077,35 +8338,73 @@ private fun VideoStageSurface(
         border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Remote Peer / Screen-Share Stage
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
+            // Remote Peer / Screen-Share Stage (live WebRTC video when connected, avatar fallback otherwise)
+            if (remoteVideoTrack != null && eglContext != null && !isScreenSharing) {
+                WebRtcVideoSurface(
+                    videoTrack = remoteVideoTrack,
+                    eglContext = eglContext,
+                    mirror = false,
+                    isOverlay = false,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Surface(
+                    color = Color.Black.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(NeuralIndigo.copy(alpha = 0.3f)),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
                 ) {
                     Text(
-                        text = initialsOf(activeCandidate.name),
-                        color = ElectricCyan,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 24.sp
+                        text = "$displayRemoteName • LIVE",
+                        color = NexaEmerald,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-                Text(activeCandidate.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(
-                    text = if (isScreenSharing) "Screen Share Stream Active (1080p)" else "Remote WebRTC Peer Connected",
-                    color = if (isScreenSharing) NexaAmber else NexaEmerald,
-                    fontSize = 11.sp
-                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(NeuralIndigo.copy(alpha = 0.3f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initialsOf(displayRemoteName),
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp
+                        )
+                    }
+                    Text(displayRemoteName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    val stageStatus = when {
+                        isScreenSharing -> "Screen Share Stream Active (1080p)"
+                        useWebRtcEngine -> callState.statusDetail
+                        else -> "Remote WebRTC Peer Connected"
+                    }
+                    val stageColor = when {
+                        isScreenSharing -> NexaAmber
+                        !useWebRtcEngine || callState.connectionState == CallConnectionState.CONNECTED -> NexaEmerald
+                        callState.connectionState == CallConnectionState.ERROR -> NexaRose
+                        else -> NexaAmber
+                    }
+                    Text(
+                        text = stageStatus,
+                        color = stageColor,
+                        fontSize = 11.sp
+                    )
+                }
             }
 
-            // Local Hardware CameraX Preview Corner Tile
+            // Local Hardware Preview Corner Tile (WebRTC surface when engine active, CameraX fallback offline)
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -8115,7 +8414,15 @@ private fun VideoStageSurface(
                 color = Color(0xFF131A2B),
                 border = BorderStroke(1.5.dp, ElectricCyan)
             ) {
-                if (hasCameraPerm && isVideoOn) {
+                if (localVideoTrack != null && eglContext != null && isVideoOn) {
+                    WebRtcVideoSurface(
+                        videoTrack = localVideoTrack,
+                        eglContext = eglContext,
+                        mirror = useFrontCamera,
+                        isOverlay = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (hasCameraPerm && isVideoOn && !useWebRtcEngine) {
                     CameraXPreview(
                         lensFacing = if (useFrontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK,
                         modifier = Modifier.fillMaxSize()
@@ -9883,7 +10190,7 @@ class MainActivity : ComponentActivity() {
         }
         if (!SAFE_ROOM_ID_REGEX.matches(roomId)) return null
         val token = data.getQueryParameter("token")?.trim()
-        if (token.isNullOrBlank() || token.length < 16 || token.length > 512) return null
+        if (token.isNullOrBlank() || token.length < 16 || token.length > 1024) return null
         return roomId to token
     }
 }
@@ -9939,15 +10246,32 @@ fun NexaOpsAppRoot(
 
     var activeTab by rememberSaveable { mutableStateOf("dashboard") }
     var activeMeetingCandidateId by rememberSaveable { mutableStateOf<String?>(null) }
+    var customMeetingRoomCode by rememberSaveable { mutableStateOf<String?>(null) }
+    val remoteAccessToken by repo.remoteAccessTokenFlow.collectAsStateWithLifecycle()
     var showNotifsDialog by rememberSaveable { mutableStateOf(false) }
     var openBroadcastComposer by rememberSaveable { mutableStateOf(false) }
     var showOmniSearch by rememberSaveable { mutableStateOf(false) }
     var showCreateProjectDialog by rememberSaveable { mutableStateOf(false) }
 
-    // 1. [A-03]: Fail-Closed Tokenized WebRTC Guest Deep Link
+    // 1. [A-03]: Fail-Closed Tokenized WebRTC Guest Deep Link (local cache first, then authoritative backend JWT)
     if (incomingGuestInvite != null) {
         val (roomId, token) = incomingGuestInvite
-        val guestResult = remember(roomId, token) { repo.resolveGuestDeepLink(roomId, token) }
+        val localResult = remember(roomId, token) { repo.resolveGuestDeepLink(roomId, token) }
+        val looksLikeJwt = token.count { it == '.' } == 2
+        var remoteResult by remember(roomId, token) { mutableStateOf<Result<GuestInterviewSession>?>(null) }
+        var isVerifyingRemote by remember(roomId, token) {
+            mutableStateOf(localResult.isFailure && looksLikeJwt && repo.apiClient != null)
+        }
+
+        LaunchedEffect(roomId, token, localResult, looksLikeJwt) {
+            if (localResult.isFailure && looksLikeJwt && repo.apiClient != null) {
+                isVerifyingRemote = true
+                remoteResult = repo.resolveGuestDeepLinkRemote(roomId, token)
+                isVerifyingRemote = false
+            }
+        }
+
+        val guestResult = if (localResult.isSuccess) localResult else (remoteResult ?: localResult)
         val guestSession = guestResult.getOrNull()
 
         Box(
@@ -9957,7 +10281,16 @@ fun NexaOpsAppRoot(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            if (guestSession == null) {
+            if (isVerifyingRemote) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(color = ElectricCyan)
+                    Text("Verifying encrypted interview invite…", color = palette.textSecondary, fontSize = 13.sp)
+                }
+            } else if (guestSession == null) {
                 Card(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -10009,6 +10342,8 @@ fun NexaOpsAppRoot(
                     isGuestMode = true,
                     allowCandidateReview = false,
                     roomCode = roomId,
+                    signalingToken = token,
+                    apiClient = repo.apiClient,
                     onEndCall = {
                         Toast.makeText(context, "Left guest interview session.", Toast.LENGTH_SHORT).show()
                         onExitGuestRoom()
@@ -10307,8 +10642,13 @@ fun NexaOpsAppRoot(
                             currentUser = currentUser,
                             isGuestMode = false,
                             allowCandidateReview = currentUser.canViewHiring && !activeMeetingParticipant.id.startsWith("HUDDLE-"),
+                            roomCode = customMeetingRoomCode ?: activeMeetingParticipant.interviewRoomId ?: "room-live-01",
+                            signalingToken = remoteAccessToken,
+                            apiClient = repo.apiClient,
+                            onChangeRoomCode = { customMeetingRoomCode = it },
                             onEndCall = {
                                 activeMeetingCandidateId = null
+                                customMeetingRoomCode = null
                                 activeTab = if (currentUser.canViewHiring) "hiring" else "dashboard"
                                 Toast.makeText(context, "WebRTC call ended.", Toast.LENGTH_SHORT).show()
                             },
